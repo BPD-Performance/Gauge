@@ -1,3 +1,10 @@
+# Firmware changes (2026-12-09, builds on Arduino-ESP32 3.2.1 and on 3.3.x)
+
+- BLE_Link.cpp now builds on both the older core (3.2.1) and the newer one (3.3.x). The Bluetooth security API differs between them, and the log on 3.2.1 failed on four lines: setPassKey, setAuthenticationMode(bool,bool,bool), advertiseOnDisconnect and PROPERTY_READ_ENC / PROPERTY_WRITE_ENC. Small helpers near BLE_Init pick the new call when the library has it and the old one when not (decided by the compiler from what the library really offers, not by a version number). On the old core: fixed PIN via setStaticPIN, authentication mode ESP_LE_AUTH_REQ_SC_MITM_BOND, no advertiseOnDisconnect (ServerCB::onDisconnect already restarts advertising), and the encrypted-access permissions are set through setAccessPermissions as before.
+- Checked against the 3.2.1 BLE library headers, and the helpers were test-compiled on a PC with stand-in classes for both APIs (C++17 and C++23). The sketch itself was NOT compiled for the ESP32, and Bluetooth pairing with the PIN on the older core is untested on hardware. Nothing else changed: skin is still BPD FC only.
+
+---
+
 # Firmware changes (2026-11-04 21:18, speed pass)
 
 Measured on the gauge before this drop: 9 fps, 50 to 60 ms to draw a frame on BOTH skins (BPD FC 60 ms, BPD Embers 50 ms). The cost was redrawing the whole 480 x 480 screen into PSRAM every time anything changed. NOT compiled for the ESP32 or run on the panel: please flash, then send the overlay numbers.

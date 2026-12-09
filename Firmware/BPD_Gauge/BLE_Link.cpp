@@ -583,6 +583,21 @@ static void bleTask(void *arg)
   }
 }
 
+// ---------------- Arduino-ESP32 version differences ----------------
+// The BLE library's security API changed between cores (3.2.1 and older versus 3.3.x and newer). Each helper below
+// uses the new call when the library has it and the old call when it does not, decided at compile time from what
+// the library really offers, so the sketch builds on either core.
+template <class T> static auto sec_pin(T *s, uint32_t pin, int) -> decltype(s->setPassKey(true, pin), void()) { s->setPassKey(true, pin); }
+template <class T> static void sec_pin(T *s, uint32_t pin, long) { s->setStaticPIN(pin); }
+template <class T> static auto sec_auth(T *s, int) -> decltype(s->setAuthenticationMode(true, true, true), void()) { s->setAuthenticationMode(true, true, true); }   // bonding, MITM (PIN), secure connections
+template <class T> static void sec_auth(T *s, long) { s->setAuthenticationMode(ESP_LE_AUTH_REQ_SC_MITM_BOND); }
+template <class T> static auto srv_readv(T *s, int) -> decltype(s->advertiseOnDisconnect(true), void()) { s->advertiseOnDisconnect(true); }
+template <class T> static void srv_readv(T *, long) {}                         // old cores: ServerCB::onDisconnect already restarts advertising
+template <class T> static constexpr auto prop_enc_r(int) -> decltype((void)T::PROPERTY_READ_ENC, uint32_t()) { return T::PROPERTY_READ_ENC; }
+template <class T> static constexpr uint32_t prop_enc_r(long) { return 0; }   // old cores: the permission set below does the job
+template <class T> static constexpr auto prop_enc_w(int) -> decltype((void)T::PROPERTY_WRITE_ENC, uint32_t()) { return T::PROPERTY_WRITE_ENC; }
+template <class T> static constexpr uint32_t prop_enc_w(long) { return 0; }
+
 // ---------------- Setup ----------------
 void BLE_Init(void)
 {
@@ -595,17 +610,17 @@ void BLE_Init(void)
   // Pairing: the gauge shows the PIN (display only), the phone/PC types it in.
   // Bonded devices are remembered, so the PIN is only needed the first time.
   BLESecurity *sec = new BLESecurity();
-  sec->setPassKey(true, Settings_BlePin());
+  sec_pin(sec, Settings_BlePin(), 0);
   sec->setCapability(ESP_IO_CAP_OUT);
-  sec->setAuthenticationMode(true, true, true);     // bonding, MITM (PIN), secure connections
+  sec_auth(sec, 0);                                 // bonding, MITM (PIN), secure connections
 
   server = BLEDevice::createServer();
   server->setCallbacks(new ServerCB());
-  server->advertiseOnDisconnect(true);
+  srv_readv(server, 0);
 
   BLEService *svc = server->createService(SVC_UUID);
-  const uint32_t ENC_R = BLECharacteristic::PROPERTY_READ_ENC;
-  const uint32_t ENC_W = BLECharacteristic::PROPERTY_WRITE_ENC;
+  const uint32_t ENC_R = prop_enc_r<BLECharacteristic>(0);
+  const uint32_t ENC_W = prop_enc_w<BLECharacteristic>(0);
 
   BLECharacteristic *rx = svc->createCharacteristic(RX_UUID,
       BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR | ENC_W);
