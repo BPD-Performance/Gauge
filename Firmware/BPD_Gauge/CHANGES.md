@@ -1,3 +1,10 @@
+# Firmware changes (2026-12-09, BLE PIN call for older cores)
+
+- Fixes the build error "'class BLESecurity' has no member named 'setPassKey'" on Arduino-ESP32 core 3.2.1 (and any core up to 3.3.0). Those cores use setStaticPIN for the fixed PIN; newer cores use setPassKey. BLE_Link.cpp now picks the right call from the core version, so it builds on both.
+- Nothing else changed. NOT compiled here (no ESP32 toolchain): please build and tell me if anything else fails. The PIN pairing behaviour on a core up to 3.3.0 is untested on hardware.
+
+---
+
 # Firmware changes (2026-11-04 21:18, speed pass)
 
 Measured on the gauge before this drop: 9 fps, 50 to 60 ms to draw a frame on BOTH skins (BPD FC 60 ms, BPD Embers 50 ms). The cost was redrawing the whole 480 x 480 screen into PSRAM every time anything changed. NOT compiled for the ESP32 or run on the panel: please flash, then send the overlay numbers.
