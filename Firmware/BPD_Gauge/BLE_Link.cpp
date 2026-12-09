@@ -595,11 +595,7 @@ void BLE_Init(void)
   // Pairing: the gauge shows the PIN (display only), the phone/PC types it in.
   // Bonded devices are remembered, so the PIN is only needed the first time.
   BLESecurity *sec = new BLESecurity();
-#if ESP_ARDUINO_VERSION <= ESP_ARDUINO_VERSION_VAL(3, 3, 0)
-  sec->setStaticPIN(Settings_BlePin());             // Arduino-ESP32 3.3.0 and older (the library has no setPassKey)
-#else
-  sec->setPassKey(true, Settings_BlePin());         // Arduino-ESP32 newer than 3.3.0
-#endif
+  sec->setPassKey(true, Settings_BlePin());
   sec->setCapability(ESP_IO_CAP_OUT);
   sec->setAuthenticationMode(true, true, true);     // bonding, MITM (PIN), secure connections
 
