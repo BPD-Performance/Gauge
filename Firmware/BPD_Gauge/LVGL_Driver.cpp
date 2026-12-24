@@ -86,6 +86,35 @@ void example_increase_lvgl_tick(void *arg)
   lv_tick_inc(EXAMPLE_LVGL_TICK_PERIOD_MS);
 }
 
+#if CFG_PARTIAL_REDRAW
+// Keep the two frame buffers in step.
+// LVGL 8.3.1 in direct mode draws only what changed, then swaps buffers. The buffer it draws into next was
+// last updated two frames ago, so it still misses the changes of the frame in between (old digits could show).
+// This runs in place of LVGL's own refresh timer callback: it also redraws the areas of the previous frame.
+static lv_area_t prevAreas[LV_INV_BUF_SIZE];
+static uint16_t  prevN = 0;
+
+static void refreshBothBuffers(lv_timer_t *t)
+{
+  lv_disp_t *d = (lv_disp_t *)t->user_data;
+  // Finish any layout work first, so every area it marks is in the list we copy
+  lv_obj_update_layout(d->act_scr);
+  if (d->prev_scr) lv_obj_update_layout(d->prev_scr);
+  lv_obj_update_layout(d->top_layer);
+  lv_obj_update_layout(d->sys_layer);
+
+  if (d->inv_p > 0) {                                    // nothing changed = no frame, so keep the old list for later
+    static lv_area_t now[LV_INV_BUF_SIZE];
+    uint16_t n = d->inv_p;
+    memcpy(now, d->inv_areas, n * sizeof(lv_area_t));
+    for (uint16_t i = 0; i < prevN; i++) _lv_inv_area(d, &prevAreas[i]);   // too many areas: LVGL redraws the whole screen
+    memcpy(prevAreas, now, n * sizeof(lv_area_t));
+    prevN = n;                                           // only this frame's own changes, or the list would never shrink
+  }
+  _lv_disp_refr_timer(t);
+}
+#endif
+
 void Lvgl_Init(void)
 {
   lv_init();
@@ -97,13 +126,16 @@ void Lvgl_Init(void)
   disp_drv.ver_res = LCD_WIDTH;
   disp_drv.flush_cb = Lvgl_Display_LCD;
 #if CFG_PARTIAL_REDRAW
-  disp_drv.direct_mode = 1;      // LVGL draws only the changed areas straight into the screen-sized buffer and keeps the two buffers in step
+  disp_drv.direct_mode = 1;      // LVGL draws only the changed areas straight into the screen-sized buffer; refreshBothBuffers() keeps the two buffers in step
   disp_drv.full_refresh = 0;
 #else
   disp_drv.full_refresh = 1;     // every frame is drawn complete, so both buffers always hold a whole image
 #endif
   disp_drv.draw_buf = &draw_buf;
   lv_disp_t *disp = lv_disp_drv_register(&disp_drv);
+#if CFG_PARTIAL_REDRAW
+  lv_timer_set_cb(_lv_disp_get_refr_timer(disp), refreshBothBuffers);
+#endif
   lv_timer_set_period(_lv_disp_get_refr_timer(disp), 15);   // check for changes every 15 ms; actual rate is capped by the panel (~58 Hz)
 
   static lv_indev_drv_t indev_drv;

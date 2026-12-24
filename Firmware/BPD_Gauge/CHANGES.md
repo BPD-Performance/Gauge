@@ -1,3 +1,15 @@
+# Firmware changes (2026-12-24, display redraw fix, branch fix/display-redraw)
+
+- Fix for old digits or ring pieces staying on screen. The gauge draws on two screen buffers in turn. LVGL 8.3.1 updates only what just changed and swaps the buffers, so each buffer missed the changes drawn on the other one. Each frame now also redraws the areas of the frame before it.
+- Only LVGL_Driver.cpp changed (`refreshBothBuffers`). With CFG_PARTIAL_REDRAW 0 the new code is left out and the old whole-screen redraw is used.
+- Cost: more drawing per frame than before, and one extra whole-screen redraw after each page change or popup. Speed on the gauge has not been measured.
+- Correction to the 2026-11-04 entry below: it says LVGL keeps the two buffers in step. LVGL 8.3.1 does not.
+- PC tested: a Python model of LVGL's area list and buffer swap, 19,965 random frames. Old way: 19,458 frames with stale pixels. New way: 0. This tests the logic, not the real drawing code.
+- PC tested: compiles for the gauge on ESP32 core 3.3.12. Sketch uses 1047031 bytes (33%).
+- NOT tested: the real gauge. The bug was found by reading code and has not been confirmed as the cause of what was seen on the panel. Ring flicker may have a separate cause.
+
+---
+
 # Firmware changes (2026-12-09, builds on Arduino-ESP32 3.2.1 and on 3.3.x)
 
 - BLE_Link.cpp now builds on both the older core (3.2.1) and the newer one (3.3.x). The Bluetooth security API differs between them, and the log on 3.2.1 failed on four lines: setPassKey, setAuthenticationMode(bool,bool,bool), advertiseOnDisconnect and PROPERTY_READ_ENC / PROPERTY_WRITE_ENC. Small helpers near BLE_Init pick the new call when the library has it and the old one when not (decided by the compiler from what the library really offers, not by a version number). On the old core: fixed PIN via setStaticPIN, authentication mode ESP_LE_AUTH_REQ_SC_MITM_BOND, no advertiseOnDisconnect (ServerCB::onDisconnect already restarts advertising), and the encrypted-access permissions are set through setAccessPermissions as before.
