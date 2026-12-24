@@ -1,3 +1,6 @@
+# Notes only (2026-12-24, branch core/basic-setup)
+- Added CLAUDE.md, docs/STATUS.md and docs/DECISIONS.md. No app code changed, so the cache stays at v30.
+
 # Stale cache fix (branch fix/stale-cache, cache v30)
 - After an update the phone could run a mix of old and new files (old index.html with new app.js), which crashed the page: Add/Edit missing, Device still showing the removed "Gauge size". Reproduced by running the old page with the new script.
 - Likely cause: the service worker fetched files through the browser's 10-minute cache. Install now uses cache:"reload" and every page load uses cache:"no-cache" (still works offline from the saved copy).

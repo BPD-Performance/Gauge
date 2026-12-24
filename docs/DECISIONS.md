@@ -1,0 +1,14 @@
+# Decisions
+
+Newest on top. Add to this list; do not rewrite old entries.
+
+## 2026-12-24
+- **Small core first.** Too much was half finished. The core is the BPD FC gauge plus an app with gauge screens and the CAN keypad. Everything else is archived and may return later, one job at a time.
+- **One small Settings page stays in the app.** The gauge has no settings menu, so units, pages, warning limits, brightness and the keypad switch need a home.
+- **Keypad "off" means off.** It must release any held button (such as rotational idle) and stop keypad messages to the ECU, not just hide the buttons.
+- **No car profiles in the core.** The gauge holds the only copy of the settings.
+- **Archive as a branch**, `archive/full-2026-12`, so nothing is lost and the working version stays small.
+- **Display fix comes before slimming the gauge code**, so we know what fixed it.
+- **Work locally, with GitHub as the master copy.** The PC can compile the firmware and flash the gauge. Local and cloud chats are believed to use the same Claude allowance, so this is not about saving credits.
+- **No more zips.** They went stale and caused confusion. Branches replace them.
+- **Stay on ESP32 core 3.3.12.** 4.0.0 is offered but this code has not been tested on it.
