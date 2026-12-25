@@ -1,3 +1,45 @@
+# Version 1.0 (2026-12-26)
+
+- First solid version. The gauge now reports firmware 1.0 (it said 1.2-basic, an older numbering). Nothing else changed from the bigger screen buffer build below.
+- Gauge tested by the user on the bigger buffer build: no tearing or jumping seen. With the simulator the overlay showed SLIP 52, LATE 0.5 ms, 28 FPS: more than the old buffer allowed (0.34 ms), inside the new one (0.68 ms). The fault was intermittent, so keep an eye on it.
+- Bluetooth connects and settings load on that build.
+- NOT tested: in a car, with a real ECU, or for days at a time.
+- Known gaps: hiding the keypad does not stop its CAN messages. The Alerts page shows at most 3 warnings. A Bluetooth command cut off by a dropout can spoil the next one. Saving a setting can blink the picture.
+
+---
+
+# Firmware changes (2026-12-25, bigger screen buffer and slip counter, branch fix/display-buffer)
+
+- The user flashed the picture jump fix below: tearing is still there, at random times and places. So that write-back was not the whole cause.
+- Bounce buffer raised from 10 to 20 lines, so each strip may be up to 0.68 ms late instead of 0.34 ms. About 19 KB more internal memory. If it cannot be reserved, the gauge falls back to 10 lines.
+- Frame rate overlay: the third line now shows SLIP (frames that reached the panel more than 0.25 ms late since the overlay was switched on) and LATE (worst delay in ms), instead of C, B and T.
+- How to read it: tearing and SLIP rising = the panel is still fed late, try a slower pixel clock. Tearing and SLIP at 0 = look at the signal (clock edge, drive strength) or power. Saving a setting can add to SLIP.
+- Compiles on ESP32 core 3.3.12 (1047451 bytes, 33%). NOT tested on the gauge, including Bluetooth with less free memory.
+
+---
+
+# Firmware changes (2026-12-25, picture jump fix, branch fix/display-jump)
+
+- For tearing, lines and the whole picture jumping up and down while just watching. Before each new frame the gauge wrote the whole 460 KB picture back to PSRAM in one library call, which keeps interrupts off until it ends. The panel needs a new strip every 0.34 ms from an interrupt on the same core, so a strip could be late. The write-back now runs 8 lines at a time, with interrupts on between pieces.
+- Only `fbWriteBack` in Display_ST7701.cpp changed.
+- Checked: the compiled library does hold one lock for the whole call. Compiles on ESP32 core 3.3.12 (1047023 bytes, 33%).
+- NOT tested on the gauge. How long the old call blocked was not measured, so this is the most likely cause, not a proven one.
+- Known gap: saving a setting writes to flash, which can still cause one short blink. If jumps remain, next to try: a bigger bounce buffer, then a slower pixel clock.
+
+---
+
+# Firmware changes (2026-12-24, display redraw fix, branch fix/display-redraw)
+
+- Fix for old digits or ring pieces staying on screen. The gauge draws on two screen buffers in turn. LVGL 8.3.1 updates only what just changed and swaps the buffers, so each buffer missed the changes drawn on the other one. Each frame now also redraws the areas of the frame before it.
+- Only LVGL_Driver.cpp changed (`refreshBothBuffers`). With CFG_PARTIAL_REDRAW 0 the new code is left out and the old whole-screen redraw is used.
+- Cost: more drawing per frame than before, and one extra whole-screen redraw after each page change or popup. Speed on the gauge has not been measured.
+- Correction to the 2026-11-04 entry below: it says LVGL keeps the two buffers in step. LVGL 8.3.1 does not.
+- PC tested: a Python model of LVGL's area list and buffer swap, 19,965 random frames. Old way: 19,458 frames with stale pixels. New way: 0. This tests the logic, not the real drawing code.
+- PC tested: compiles for the gauge on ESP32 core 3.3.12. Sketch uses 1047031 bytes (33%).
+- NOT tested: the real gauge. The bug was found by reading code and has not been confirmed as the cause of what was seen on the panel. Ring flicker may have a separate cause.
+
+---
+
 # Firmware changes (2026-12-09, builds on Arduino-ESP32 3.2.1 and on 3.3.x)
 
 - BLE_Link.cpp now builds on both the older core (3.2.1) and the newer one (3.3.x). The Bluetooth security API differs between them, and the log on 3.2.1 failed on four lines: setPassKey, setAuthenticationMode(bool,bool,bool), advertiseOnDisconnect and PROPERTY_READ_ENC / PROPERTY_WRITE_ENC. Small helpers near BLE_Init pick the new call when the library has it and the old one when not (decided by the compiler from what the library really offers, not by a version number). On the old core: fixed PIN via setStaticPIN, authentication mode ESP_LE_AUTH_REQ_SC_MITM_BOND, no advertiseOnDisconnect (ServerCB::onDisconnect already restarts advertising), and the encrypted-access permissions are set through setAccessPermissions as before.
