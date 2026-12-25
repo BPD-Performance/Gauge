@@ -407,5 +407,5 @@ const Prof = (() => {
     el.querySelector("#pRes").onclick = restoreSd;
   }
 
-  return { onConnect, wizard, customise, setFeature, snapshot, saveLocal, active, fitted, renderBar, renderDevice, hasProfile: () => !!active(), cached: () => active() && active().settings ? clone(active().settings) : null };
+  return { modal, onConnect, wizard, customise, setFeature, snapshot, saveLocal, active, fitted, renderBar, renderDevice, hasProfile: () => !!active(), cached: () => active() && active().settings ? clone(active().settings) : null };
 })();

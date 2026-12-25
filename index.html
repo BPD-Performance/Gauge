@@ -118,15 +118,20 @@ pre{background:#000;color:var(--amber);border:2px solid var(--line);padding:10px
 .gbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 10px;padding-right:48px}
 body.gaugeMode{overflow:hidden;overscroll-behavior:none}
 body.gaugeMode main{padding-bottom:0}
-#tab-gauge{display:flex;flex-direction:column;overflow:hidden}
-#tab-gauge.chromeHidden>.gbar,#tab-gauge.chromeHidden>.dots,#tab-gauge.chromeHidden>.srcTag,#tab-gauge.chromeHidden>.lead{display:none}
+#tab-gauge{display:flex;flex-direction:column;overflow:hidden;touch-action:pan-y}
+#tab-gauge:fullscreen>.gbar,#tab-gauge:fullscreen>.helpBtn,#tab-gauge:fullscreen>.lead{display:none}
+#tab-gauge:fullscreen>#srcBanner[hidden]{display:none}#tab-gauge:fullscreen>#srcBanner{margin-right:52px}
+#gExit{display:none}
+#tab-gauge:fullscreen>#gExit{display:block;position:absolute;top:6px;right:6px;width:48px;height:48px;padding:0;border:0;background:none;color:var(--amber);font:22px var(--dot);opacity:.5;z-index:2;cursor:pointer}
 #tab-gauge[hidden]{display:none}
 .gbar .btn{min-height:38px;font-size:13px;padding:0 12px}
-.dots{display:flex;justify-content:center;gap:2px;margin:0 0 4px}.dots[hidden]{display:none}
-.dots .dot{width:32px;height:28px;min-height:0;padding:0;border:0;background:none;position:relative}
-.dots .dot::after{content:"";position:absolute;left:50%;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border:2px solid var(--amber);border-radius:50%}
-.dots .dot.on::after{background:var(--amber)}
-#gCap{font:12px var(--dot);color:var(--amber2);margin-left:auto}
+.dots{display:flex;justify-content:center;gap:10px;margin:0 0 8px;min-height:8px}.dots[hidden]{display:none}
+.dots .dot{width:8px;height:8px;border:1px solid var(--amber);border-radius:50%}
+.dots .dot.on{background:var(--amber)}
+.faces.slide{animation:slide .16s ease-out}
+@keyframes slide{from{transform:translateX(var(--from));opacity:.3}}
+@media(prefers-reduced-motion:reduce){.faces.slide{animation:none}}
+.psteps{margin:0;padding-left:22px}.psteps li{margin:0 0 12px}
 .faces{display:grid;gap:12px;justify-content:center;align-content:center;flex:1;min-height:0;overflow:auto}
 .ft{position:relative}
 .face{display:block;aspect-ratio:1;border-radius:50%;border:3px solid #222;touch-action:none;width:100%}
@@ -195,16 +200,16 @@ details.sec[open]>summary .pm::before{content:"-"}
 <main>
 <section id="tab-gauge">
  <div class="gbar">
-  <button class="btn" id="gAdd" type="button">+ Add gauge</button>
   <button class="btn ghost" id="gEdit" type="button">Edit</button>
   <button class="btn ghost" id="gFull" type="button">Full screen</button>
+  <button class="btn" id="gAdd" type="button" hidden>+ Add gauge</button>
   <button class="btn ghost" id="gAddScreen" type="button" hidden>+ Screen</button>
   <button class="btn ghost" id="gDelScreen" type="button" hidden>Remove screen</button>
-  <span id="gCap"></span>
  </div>
- <div id="gDots" class="dots" role="group" aria-label="Gauge screens" hidden></div>
+ <button id="gExit" type="button" aria-label="Exit full screen">X</button>
+ <div id="gDots" class="dots" role="img" hidden></div>
  <div id="srcBanner" class="srcTag" hidden></div>
- <p class="lead">Gauges fill the screen as big as they can. When one more would be too small, Add gauge starts a new screen: tap the dots to move between screens. Swipe a gauge to change its page, or use Edit (where you can also add or remove screens). On the keypad page, tap the buttons to use them. Hold 2 seconds on boost or IAT to reset the peak.</p>
+ <p class="lead">Swipe left or right to move between screens. Tap Edit to choose what each gauge shows, and to add or remove gauges and screens. On the keypad page, tap the buttons to use them. Hold 2 seconds on boost or IAT to reset the peak. In full screen, tap the X or use Back to leave.</p>
  <div class="faces" id="faces"></div>
 </section>
 

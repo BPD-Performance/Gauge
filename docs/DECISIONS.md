@@ -3,6 +3,9 @@
 Newest on top. Add to this list; do not rewrite old entries.
 
 ## 2026-12-25
+- **Swipe moves between screens; Edit controls what is shown.** A swipe always does the same thing. The dots are only markers.
+- **Full screen has an X, not a swipe, to leave.** Touches only ever work the gauges, so nothing pops up while driving.
+- **The app explains the PIN before Android's pop-up**, because that pop-up does not mention it.
 - **The app fits itself to the phone** instead of asking the user to change Chrome's settings.
 - **Connection and auto-fit fixes come before slimming the app**, because they stop the user's new phone from working.
 

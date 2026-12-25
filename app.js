@@ -151,7 +151,7 @@ $("linkMsg").onclick = () => linkMsg("");
 
 const STEP_WAIT = 20000;                          // longest wait for each connection step
 const PIN_WAIT = 60000;                           // first command: a new phone has to type the gauge's PIN here
-const PIN_HINT = "First time on this phone? Enter the PIN shown on the gauge's Setup page. If you can't see the request, check your notifications.";
+const PIN_HINT = "Waiting for the PIN. Swipe the gauge to its Setup page to see it, then type it in when Android asks. No PIN box? Check your notifications.";
 const pause = ms => new Promise(r => setTimeout(r, ms));
 let linking = false, linkNo = 0, abortLink = null, retryTimer = 0;
 
@@ -169,7 +169,7 @@ async function openLink() {
   clearLink("connection restarted");
   linkMsg(""); setState("Connecting…", false);
   const target = dev;
-  let hint = 0;
+  let hint = 0, reached = false;
   const gone = new Promise((_, rej) => { abortLink = rej; });
   const step = (p, ms = STEP_WAIT) => {
     let t; const late = new Promise((_, rej) => { t = setTimeout(() => rej(new Error("the gauge did not answer in time")), ms); });
@@ -177,6 +177,7 @@ async function openLink() {
   };
   try {
     const server = await step(target.gatt.connect());
+    reached = true;
     hint = setTimeout(() => linkMsg(PIN_HINT), 3000);        // a phone that is already paired is through before this shows
     const svc = await step(server.getPrimaryService(SVC));
     const rx = await step(svc.getCharacteristic(RX));
@@ -200,9 +201,11 @@ async function openLink() {
     }
     gaugeInfo = info;
     connected = true; retryMs = 2000; lastWarnMask = -1;
+    localStorage.setItem("pairedOk", "1");                   // the pairing steps are not needed on this phone again
     setState("Connected", true);
   } catch (err) {
     clearLink("connection failed");
+    err.reached = reached;
     try { target.gatt.disconnect(); } catch {}               // also cancels an attempt that is still trying
     throw err;
   } finally {
@@ -259,12 +262,32 @@ function stopLinking() {
   setState("Not connected", false);
 }
 
+// First time on this phone: Android's own pop-up only says Allow or Pair, so explain the PIN before it appears
+if (localStorage.getItem("pairedOk") === null && Prof.active() && Prof.active().lastConnected) localStorage.setItem("pairedOk", "1");   // connected before this version
+let pairStepsOpen = false;
+async function pairSteps() {
+  if (pairStepsOpen) return false;
+  pairStepsOpen = true;
+  const go = await Prof.modal((box, close) => {
+    box.innerHTML = `<h3>First time on this phone</h3>
+      <ol class="psteps"><li>Swipe the <b>gauge</b> to its <b>Setup</b> page. It shows a 6-digit PIN.</li>
+      <li>Pick the gauge from the list, then tap <b>Allow</b> or <b>Pair</b> when Android asks.</li>
+      <li><b>Type in the PIN.</b> If no PIN box appears, pull down your notifications and tap the pairing request.</li></ol>
+      <div class="actions"><button class="btn" id="psGo" type="button">I can see the PIN</button><button class="btn ghost" id="psNo" type="button">Cancel</button></div>`;
+    box.querySelector("#psGo").onclick = () => close(true);
+    box.querySelector("#psNo").onclick = () => close(false);
+  });
+  pairStepsOpen = false;
+  return go;
+}
+
 async function connectClicked() {
   if (connected) { if (confirm("Disconnect from the gauge?")) { userDisconnect = true; dev.gatt.disconnect(); } return; }
   if (!navigator.bluetooth) { alert("This browser has no Bluetooth support. Use Chrome on Android or Windows."); return; }
   if (linking || $("connectBtn").classList.contains("connecting")) { stopLinking(); return; }
   userDisconnect = false; retryMs = 2000;
   try {
+    if (localStorage.getItem("pairedOk") !== "1" && !await pairSteps()) return;
     if (!dev) {
       dev = await navigator.bluetooth.requestDevice({ filters: [{ services: [SVC] }] });
       localStorage.setItem("gaugeId", dev.id);    // remembered for connecting automatically next time
@@ -275,6 +298,7 @@ async function connectClicked() {
     setState("Not connected", false);
     if (userDisconnect || err.name === "NotFoundError" && !dev) return;   // cancelled
     dev = null;                                   // the next tap shows the list of gauges again
+    if (err.reached) localStorage.setItem("pairedOk", "0");   // it was in range but pairing may be the problem: show the steps next time
     linkMsg(`Could not connect: ${err.message}. Tap Connect to try again. If it keeps failing, forget the gauge in Android's Bluetooth settings, then connect and enter the PIN shown on its Setup page.`);
   }
 }
@@ -747,21 +771,13 @@ function layoutFaces() {
   drawScreenBar();
 }
 
-// Dots (one per screen) and the Edit-only screen buttons
+// Dots (one per screen, only a marker: swipe to move) and the Edit-only buttons
 function drawScreenBar() {
   const n = screens.length, box = $("gDots");
   box.hidden = n < 2;
-  box.innerHTML = "";
-  screens.forEach((_, i) => {
-    const b = document.createElement("button");
-    b.type = "button"; b.className = "dot" + (i === curScreen ? " on" : "");
-    b.setAttribute("aria-label", `Screen ${i + 1} of ${n}`);
-    b.setAttribute("aria-current", i === curScreen ? "true" : "false");
-    b.onclick = () => goScreen(i);
-    box.appendChild(b);
-  });
-  $("gCap").textContent = n > 1 ? `Screen ${curScreen + 1} of ${n}` : "";
-  $("gAddScreen").hidden = $("gDelScreen").hidden = !editMode;
+  box.setAttribute("aria-label", `Screen ${curScreen + 1} of ${n}`);
+  box.innerHTML = screens.map((_, i) => `<i class="dot${i === curScreen ? " on" : ""}"></i>`).join("");
+  $("gAdd").hidden = $("gAddScreen").hidden = $("gDelScreen").hidden = !editMode;
   $("gDelScreen").disabled = n < 2;
 }
 
@@ -797,26 +813,25 @@ function buildFaces() {
   layoutFaces();
 }
 
-function attachFaceInput(cv, i) {                 // swipe = change page, tap = keypad buttons, hold 2 s = reset peak
-  let x0 = 0, y0 = 0, holdTimer = null, held = false;
+function attachFaceInput(cv, i) {                 // tap = keypad buttons, hold 2 s = reset peak. Swipes are handled for the whole tab below
+  let x0 = 0, y0 = 0, holdTimer = null, held = false, moved = false;
   const pt = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * 480 / r.width, (e.clientY - r.top) * 480 / r.height]; };
+  const TAP = 15;                                 // more movement than this is not a tap or a hold
   cv.onpointerdown = e => {
-    [x0, y0] = pt(e); held = false;
+    [x0, y0] = pt(e); held = false; moved = !e.isPrimary;
     clearTimeout(holdTimer);
-    holdTimer = setTimeout(() => { held = true; GaugeView.resetPeak(tiles[i]); }, 2000);
+    if (!moved) holdTimer = setTimeout(() => { held = true; GaugeView.resetPeak(tiles[i]); }, 2000);
+  };
+  cv.onpointermove = e => {
+    if (moved) return;
+    const [x, y] = pt(e);
+    if (Math.abs(x - x0) >= TAP || Math.abs(y - y0) >= TAP) { moved = true; clearTimeout(holdTimer); }
   };
   cv.onpointerup = e => {
     clearTimeout(holdTimer);
-    if (held) return;
-    const [x, y] = pt(e), dx = x - x0, dy = y - y0;
-    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) {
-      const allowed = allowedPages(), k = allowed.indexOf(tiles[i]);
-      tiles[i] = allowed[((k + (dx < 0 ? 1 : -1)) % allowed.length + allowed.length) % allowed.length];
-      saveTiles();
-      if (editMode) buildFaces();
-      return;
-    }
-    if (Math.abs(dx) < 15 && Math.abs(dy) < 15) GaugeView.tap(tiles[i], x, y);
+    if (held || moved) return;
+    const [x, y] = pt(e);
+    if (Math.abs(x - x0) < TAP && Math.abs(y - y0) < TAP) GaugeView.tap(tiles[i], x, y);
   };
   cv.onpointerleave = cv.onpointercancel = () => clearTimeout(holdTimer);
 }
@@ -835,33 +850,40 @@ $("gDelScreen").onclick = () => {
   screens.splice(curScreen, 1);
   goScreen(Math.min(curScreen, screens.length - 1));
 };
-$("gEdit").onclick = () => { editMode = !editMode; $("gEdit").textContent = editMode ? "Done" : "Edit"; buildFaces(); showChrome(); };
+$("gEdit").onclick = () => { editMode = !editMode; $("gEdit").textContent = editMode ? "Done" : "Edit"; buildFaces(); };
 $("gFull").onclick = () => {
-  if (document.fullscreenElement) document.exitFullscreen();
-  else if ($("tab-gauge").requestFullscreen) $("tab-gauge").requestFullscreen().catch(() => {});
+  if ($("tab-gauge").requestFullscreen) $("tab-gauge").requestFullscreen().catch(() => {});
 };
-// Full screen: the top bar hides on its own. A tap shows it for a few seconds, then it hides again.
-// Swipe down from the top edge to leave full screen.
+// Swipe left or right anywhere on the Gauge tab to move between screens (it goes round from the last to the first).
 const tabGauge = $("tab-gauge");
-const CHROME_SHOW_MS = 3000;
-let chromeTimer = 0, swipeFrom = null;
-function showChrome() {
-  tabGauge.classList.remove("chromeHidden");
-  clearTimeout(chromeTimer);
-  if (document.fullscreenElement === tabGauge && !editMode)
-    chromeTimer = setTimeout(() => tabGauge.classList.add("chromeHidden"), CHROME_SHOW_MS);
+const SWIPE = 50;                                  // px of sideways movement that counts as a swipe
+let swipeFrom = null;
+function stepScreen(d) {
+  const n = screens.length;
+  if (n < 2) return;
+  goScreen((curScreen + d + n) % n);
+  $("faces").style.setProperty("--from", d > 0 ? "40px" : "-40px");
+  $("faces").classList.remove("slide"); void $("faces").offsetWidth; $("faces").classList.add("slide");
 }
-tabGauge.addEventListener("pointerdown", e => { swipeFrom = e.clientY < 90 * fitZoom ? { x: e.clientX, y: e.clientY } : null; });
-tabGauge.addEventListener("pointerup", e => {
-  if (document.fullscreenElement !== tabGauge) return;
-  const s = swipeFrom; swipeFrom = null;
-  if (s && e.clientY - s.y > 90 * fitZoom && Math.abs(e.clientX - s.x) < (e.clientY - s.y) * 0.6) { document.exitFullscreen(); return; }
-  showChrome();
+tabGauge.addEventListener("pointerdown", e => {
+  if (!e.isPrimary) { swipeFrom = null; return; }  // two fingers: not a swipe
+  swipeFrom = e.target.closest("button,select") ? null : { x: e.clientX, y: e.clientY };
 });
+tabGauge.addEventListener("pointerup", e => {
+  const s = swipeFrom; swipeFrom = null;
+  if (!s) return;
+  const dx = e.clientX - s.x, dy = e.clientY - s.y;
+  if (Math.abs(dx) > SWIPE * fitZoom && Math.abs(dx) > Math.abs(dy) * 1.5) stepScreen(dx < 0 ? 1 : -1);
+});
+tabGauge.addEventListener("pointercancel", () => { swipeFrom = null; });
+document.addEventListener("keydown", e => {       // the same with the arrow keys on a PC
+  if (gaugeTab && !document.querySelector(".mdl") && !e.target.closest("input,select") && (e.key === "ArrowRight" || e.key === "ArrowLeft")) stepScreen(e.key === "ArrowRight" ? 1 : -1);
+});
+
+// Full screen shows only the gauges, the screen dots and a small X. Touching a gauge never brings anything else up.
+$("gExit").onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); };
 document.addEventListener("fullscreenchange", () => {
-  $("gFull").textContent = document.fullscreenElement ? "Exit full screen" : "Full screen";
-  if (document.fullscreenElement === tabGauge) showChrome();
-  else { clearTimeout(chromeTimer); tabGauge.classList.remove("chromeHidden"); }
+  if (document.fullscreenElement === tabGauge && editMode) $("gEdit").onclick();   // Edit is not available in full screen
   setTimeout(layoutFaces, 50);
 });
 window.addEventListener("resize", () => layoutFaces());
@@ -872,7 +894,6 @@ window.addEventListener("resize", () => layoutFaces());
 function refreshFaces() {
   tileEls.forEach(t => { t.sig = ""; });
   fitScreen();
-  showChrome();
   layoutFaces();
   requestAnimationFrame(layoutFaces);
   setTimeout(() => { tileEls.forEach(t => { t.sig = ""; }); fitScreen(); layoutFaces(); }, 300);

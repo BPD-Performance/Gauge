@@ -1,3 +1,13 @@
+# Simple screens and pairing steps (2026-12-25, branch feature/simple-screens, cache v32)
+- Full screen shows only the gauges, the screen dots and a dim X in the corner. Touching a gauge or the keypad no longer brings the top bar down, and the help icon is hidden. Leave with the X or Android's Back. The DEMO or SIMULATOR banner stays visible in full screen.
+- Swipe left or right anywhere on the Gauge tab to change screens; it goes round from the last to the first. The dots are only markers now. Arrow keys do the same on a PC.
+- Edit is now the only place to choose what a gauge shows. + Add gauge moved into Edit. Swiping a gauge no longer changes its page.
+- A swipe that starts on a keypad button does not press it, and moving the finger cancels the 2 second hold.
+- First connection on a phone: the app explains the PIN before Android's pop-up, which only says Allow or Pair. Phones that have connected before skip this. It shows again if a connection reaches the gauge but then fails.
+- PC tested: swipes, taps, holds, Edit, pairing steps with a pretend gauge; full screen at phone, sideways and desktop-mode sizes, with real touch input but a stand-in for the browser's full screen.
+- NOT tested: this version on a real phone, real full screen, Android's Back button, the head unit.
+- Known gaps: a keypad tap while not connected still opens a pop-up, which may close full screen. The separate CAN keypad tab still has its own "Exit full screen" button.
+
 # Connection and auto-fit fixes (2026-12-25, branch fix/app-connect-fit, cache v31)
 - Auto-fit: Chrome's "Desktop site" mode lays the app out about 980 px wide, so everything was tiny on the phone (seen on the user's new phone). A page cannot switch that mode off, so on a touch phone the app now enlarges itself to match the real screen. Nothing changes where the page already fits.
 - New phone and PIN: the app waited 6 seconds for the first reply, including the time spent typing the PIN. It now allows 60 seconds, shows a message about the PIN, and tries again if the first command fails right after pairing.
