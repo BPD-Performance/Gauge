@@ -3,11 +3,11 @@
 Last updated: 2026-12-25. Newest facts replace old ones here; history lives in the two `CHANGES.md` files.
 
 ## Where things are
-- `main` (6d97eb3): the live app (cache v30) and the matching firmware. Still the full version.
+- `main` (d4e9c66): the live app (cache v31, pushed 2026-12-25) with the connection and auto-fit fixes. Firmware there is still the old one, without the display fix. Still the full version.
 - `archive/full-2026-12`: snapshot of the full version plus the Neon skin files.
 - `core/basic-setup`: these notes. No code changes. Only on the PC.
 - `fix/display-redraw`: built on `core/basic-setup`, adds the display fix. Only on the PC.
-- `fix/app-connect-fit`: built on `fix/display-redraw`, adds the app connection and auto-fit fixes (cache v31). Only on the PC, so the live app does not have them yet.
+- `fix/app-connect-fit`: built on `fix/display-redraw`, adds the app connection and auto-fit fixes (cache v31). The app files are live on `main`; the rest of this branch is only on the PC.
 
 ## Checked on 2026-12-24
 - PC tested: firmware compiles on ESP32 core 3.3.12 (33% of program space, 27% of memory).
@@ -15,7 +15,7 @@ Last updated: 2026-12-25. Newest facts replace old ones here; history lives in t
 - Not tested: real gauge, phone, real Bluetooth, head unit, screen rotation, car.
 
 ## Known bugs
-Bug 1 has a fix waiting for a gauge test. Bugs 5, 6, 10, 11 and 12 have fixes on `fix/app-connect-fit`, PC tested only. The others are not fixed.
+Bug 1 has a fix waiting for a gauge test. Bugs 5, 6, 10, 11 and 12 have fixes live in app v31, PC tested only, waiting for a phone test. The others are not fixed.
 | # | Where | Problem | Evidence |
 |---|---|---|---|
 | 1 | Gauge | Partial redraw expects LVGL to keep two screen buffers matched; 8.3.1 only swaps them. Likely cause of digit patches. **Fix on `fix/display-redraw`, PC tested only.** | Read in code, reproduced in a PC model |
