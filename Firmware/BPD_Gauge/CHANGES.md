@@ -1,3 +1,13 @@
+# Version 1.0 (2026-12-26)
+
+- First solid version. The gauge now reports firmware 1.0 (it said 1.2-basic, an older numbering). Nothing else changed from the bigger screen buffer build below.
+- Gauge tested by the user on the bigger buffer build: no tearing or jumping seen. With the simulator the overlay showed SLIP 52, LATE 0.5 ms, 28 FPS: more than the old buffer allowed (0.34 ms), inside the new one (0.68 ms). The fault was intermittent, so keep an eye on it.
+- Bluetooth connects and settings load on that build.
+- NOT tested: in a car, with a real ECU, or for days at a time.
+- Known gaps: hiding the keypad does not stop its CAN messages. The Alerts page shows at most 3 warnings. A Bluetooth command cut off by a dropout can spoil the next one. Saving a setting can blink the picture.
+
+---
+
 # Firmware changes (2026-12-25, bigger screen buffer and slip counter, branch fix/display-buffer)
 
 - The user flashed the picture jump fix below: tearing is still there, at random times and places. So that write-back was not the whole cause.
