@@ -43,7 +43,7 @@
 #define ESP_PANEL_LCD_RGB_TIMING_VBP              (8)
 #define ESP_PANEL_LCD_RGB_TIMING_VFP              (8)
 #define ESP_PANEL_LCD_RGB_FRAME_BUF_NUM           (2)     // 1/2/3
-#define ESP_PANEL_LCD_RGB_BOUNCE_BUF_SIZE         (ESP_PANEL_LCD_WIDTH * 10)     // Bounce buffer size in pixels. This function is used to avoid screen drift.
+#define ESP_PANEL_LCD_RGB_BOUNCE_BUF_SIZE         (ESP_PANEL_LCD_WIDTH * 20)     // Bounce buffer size in pixels. This function is used to avoid screen drift.
                                                           // To enable the bounce buffer, set it to a non-zero value. Typically set to `ESP_PANEL_LCD_WIDTH * 10`
                                                           // The size of the Bounce Buffer must satisfy `width_of_lcd * height_of_lcd = size_of_buffer * N`,
                                                           // where N is an even number.
@@ -110,6 +110,8 @@ uint32_t LCD_LastReadSum(void);
 // 3-wire SPI clock for the ST7701 register setup. 1 MHz, as used by ESPHome's ST7701S driver.
 #define LCD_SPI_HZ  (1 * 1000 * 1000)
 bool     LCD_PresentFrame(void *fb);   // tear-free swap to a full frame buffer (blocks until shown)
+void     LCD_GetSlips(uint32_t *slips, uint32_t *maxLateUs);   // late frames since the last reset, and the worst delay
+void     LCD_ResetSlips(void);
 uint32_t LCD_FrameCount(void);         // frames read out by the panel since boot
 void ST7701_Init();
 

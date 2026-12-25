@@ -16,6 +16,7 @@
 #include <math.h>
 #include <esp_heap_caps.h>
 #include "Gauge_UI.h"
+#include "Display_ST7701.h"
 #include "Haltech_CAN.h"
 #include "Settings.h"
 #include "Gauge_Calc.h"
@@ -528,10 +529,10 @@ static void renderFaceInner(const FaceState &s)
 // R   = average time to draw one frame, in ms. 1000 / R is the most the drawing could manage.
 // W   = average time waiting for the panel to take the finished frame, in ms.
 // MAX = slowest single draw call in the last second, in ms.
-// C   = of R, time building the picture behind the text.   B = scaling it 2x into the screen.   T = text and everything else.
+// SLIP = frames that reached the panel late since the overlay was switched on (the picture jumped).   LATE = worst delay, in ms.
 // Also printed once a second on the serial monitor.
 volatile uint8_t gDbgFps = 0;
-void Gauge_SetFps(bool on) { gDbgFps = on ? 1 : 0; }
+void Gauge_SetFps(bool on) { if (on) LCD_ResetSlips(); gDbgFps = on ? 1 : 0; }
 bool Gauge_GetFps(void)    { return gDbgFps != 0; }
 void Lvgl_FlushStatsAndReset(uint32_t *frames, uint32_t *avgWaitUs);      // LVGL_Driver.cpp
 
@@ -562,10 +563,10 @@ static void renderFace(const FaceState &s)
     dbgSinceMs = now; dbgSumUs = dbgMaxUs = dbgCompUs = dbgBlitUs = 0;
   }
   char a[16], b[28], c[28];
-  float tUs = (float)shAvgUs - shCompUs - shBlitUs; if (tUs < 0) tUs = 0;
+  uint32_t slips, late; LCD_GetSlips(&slips, &late);
   snprintf(a, sizeof(a), "%lu FPS", (unsigned long)shFps);
   snprintf(b, sizeof(b), "R%.1f W%.1f MAX%.0f", shAvgUs / 1000.0f, shWaitUs / 1000.0f, shMaxUs / 1000.0f);
-  snprintf(c, sizeof(c), "C%.1f B%.1f T%.1f", shCompUs / 1000.0f, shBlitUs / 1000.0f, tUs / 1000.0f);
+  snprintf(c, sizeof(c), "SLIP %lu LATE%.1f", (unsigned long)slips, late / 1000.0f);
   fillRect(DBG_X1, DBG_Y1, DBG_X2, DBG_Y2, lv_color_black());
   drawText(a, CX, 34, CELL_LABEL, lv_color_make(80, 255, 120), AL_CENTRE);
   drawText(b, CX, 54, CELL_LABEL, lv_color_make(80, 255, 120), AL_CENTRE);

@@ -1,3 +1,13 @@
+# Firmware changes (2026-12-25, bigger screen buffer and slip counter, branch fix/display-buffer)
+
+- The user flashed the picture jump fix below: tearing is still there, at random times and places. So that write-back was not the whole cause.
+- Bounce buffer raised from 10 to 20 lines, so each strip may be up to 0.68 ms late instead of 0.34 ms. About 19 KB more internal memory. If it cannot be reserved, the gauge falls back to 10 lines.
+- Frame rate overlay: the third line now shows SLIP (frames that reached the panel more than 0.25 ms late since the overlay was switched on) and LATE (worst delay in ms), instead of C, B and T.
+- How to read it: tearing and SLIP rising = the panel is still fed late, try a slower pixel clock. Tearing and SLIP at 0 = look at the signal (clock edge, drive strength) or power. Saving a setting can add to SLIP.
+- Compiles on ESP32 core 3.3.12 (1047451 bytes, 33%). NOT tested on the gauge, including Bluetooth with less free memory.
+
+---
+
 # Firmware changes (2026-12-25, picture jump fix, branch fix/display-jump)
 
 - For tearing, lines and the whole picture jumping up and down while just watching. Before each new frame the gauge wrote the whole 460 KB picture back to PSRAM in one library call, which keeps interrupts off until it ends. The panel needs a new strip every 0.34 ms from an interrupt on the same core, so a strip could be late. The write-back now runs 8 lines at a time, with interrupts on between pieces.

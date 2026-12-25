@@ -10,7 +10,8 @@ Last updated: 2026-12-25. Newest facts replace old ones here; history lives in t
 - `fix/app-connect-fit`: built on `fix/display-redraw`, adds the app connection and auto-fit fixes (cache v31). The app files are live on `main`; the rest of this branch is only on the PC.
 - `feature/simple-screens`: built on `fix/app-connect-fit`, app v32: full screen, swiping and pairing steps. Its app changes are live as part of v33.
 - `feature/three-tabs`: built on `feature/simple-screens`, app v33: three tabs, setup wizard, My cars, no GPS. The app files are live on `main`; the rest of this branch is only on the PC.
-- `fix/display-jump`: built on `feature/three-tabs`, adds the picture jump fix to the gauge code. Only on the PC. **Flash from this branch.**
+- `fix/display-jump`: built on `feature/three-tabs`, adds the picture jump fix to the gauge code. Only on the PC. Flashed by the user: tearing still there.
+- `fix/display-buffer`: built on `fix/display-jump`, bigger screen buffer and a slip counter. Only on the PC. **Flash from this branch.**
 
 ## Checked on 2026-12-24
 - PC tested: firmware compiles on ESP32 core 3.3.12 (33% of program space, 27% of memory).
@@ -33,8 +34,9 @@ Bug 1 has a fix waiting for a gauge test. Bugs 5, 6, 10, 11 and 12 have fixes li
 | 10 | App | Tiny layout on a phone when Chrome is in "Desktop site" mode. | User's screenshots match a 980 px page |
 | 11 | App | "No reply" on a new phone: 6 s limit includes typing the PIN. Can also stay on "Connecting" forever. | User's screenshots; PIN cause likely, not confirmed |
 | 12 | App | A drop while a command waits for its reply blocks all later commands. | Found in code, checked with fake gauge |
-| 13 | Gauge | Picture tears and jumps up and down at random while watching. Whole-frame write-back blocks the panel feed. **Fix on `fix/display-jump`, compiled only.** | User saw it on the gauge; cause read in code and library, not confirmed |
+| 13 | Gauge | Picture tears and jumps up and down at random while watching. Whole-frame write-back blocks the panel feed. First fix (`fix/display-jump`) did not cure it. **Next try on `fix/display-buffer`, compiled only.** | User saw it on the gauge; cause read in code and library, not confirmed |
 | 14 | Gauge | Saving a setting writes to flash, which can blink the picture. App v33 saves each change, so more often. Idea: group the saves. | Espressif docs, not measured |
+| 15 | App | The pairing code steps are skipped when a car is saved, even if the pairing is gone. Idea: a large message whenever the gauge is found but has not let the phone in. | User hit it after a flash with Erase All Flash on (likely cause) |
 
 To check, read in code only:
 - Two quick settings changes could lose the first one (`Settings_ApplyFrom`). App v33 works around it: one at a time, read back, sent again if lost.

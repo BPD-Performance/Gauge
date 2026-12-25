@@ -1,6 +1,7 @@
 #include "Display_ST7701.h"  
 #include <Preferences.h>
 #include "esp_cache.h"
+#include "esp_timer.h"
       
 spi_device_handle_t SPI_handle = NULL;     
 esp_lcd_panel_handle_t panel_handle = NULL;            
@@ -56,10 +57,28 @@ void LCD_RequestCacheInval(void)   { invalWanted = true; }
 uint32_t LCD_LastReadSum(void)     { return lastReadSum; }
 static volatile uint32_t pclkHz = ESP_PANEL_LCD_RGB_TIMING_FREQ_HZ;
 
+// Slip counter. The last strip of every frame is copied at the same moment of the frame, one frame time after the last
+// one. If any strip was missed on the way, this comes at least one strip late (or a whole frame), and the picture on
+// the panel was shifted. Shown by the frame rate overlay.
+static volatile uint32_t slipCount = 0, slipMaxUs = 0;
+static volatile int64_t lastDoneUs = 0;
+#define SLIP_US  250
+void LCD_GetSlips(uint32_t *slips, uint32_t *maxLateUs) { *slips = slipCount; *maxLateUs = slipMaxUs; }
+void LCD_ResetSlips(void) { slipCount = 0; slipMaxUs = 0; }
+
 static bool IRAM_ATTR onFrameDone(esp_lcd_panel_handle_t panel, const esp_lcd_rgb_panel_event_data_t *edata, void *user_ctx)
 {
   BaseType_t woken = pdFALSE;
   frameCount++;
+  int64_t t = esp_timer_get_time();
+  if (lastDoneUs) {
+    const uint32_t clocks = (ESP_PANEL_LCD_WIDTH + ESP_PANEL_LCD_RGB_TIMING_HPW + ESP_PANEL_LCD_RGB_TIMING_HBP + ESP_PANEL_LCD_RGB_TIMING_HFP) *
+                            (ESP_PANEL_LCD_HEIGHT + ESP_PANEL_LCD_RGB_TIMING_VPW + ESP_PANEL_LCD_RGB_TIMING_VBP + ESP_PANEL_LCD_RGB_TIMING_VFP);
+    int32_t late = (int32_t)(t - lastDoneUs) - (int32_t)(clocks / (pclkHz / 1000000));
+    if (late > 0 && (uint32_t)late > slipMaxUs) slipMaxUs = late;
+    if (late > SLIP_US) slipCount++;
+  }
+  lastDoneUs = t;
   if (frameSem) xSemaphoreGiveFromISR(frameSem, &woken);
   return woken == pdTRUE;
 }
@@ -568,7 +587,11 @@ void ST7701_Init()
       .bb_invalidate_cache = 0,
     },
   };
-  esp_lcd_new_rgb_panel(&rgb_config, &panel_handle); 
+  if (esp_lcd_new_rgb_panel(&rgb_config, &panel_handle) != ESP_OK) {     // not enough internal memory: use the smaller strips
+    Serial.println("LCD: no room for 20 line strips, using 10");
+    rgb_config.bounce_buffer_size_px = ESP_PANEL_LCD_WIDTH * 10;
+    ESP_ERROR_CHECK(esp_lcd_new_rgb_panel(&rgb_config, &panel_handle));
+  }
 
   // Frame-done signal for tear-free buffer swaps (see LCD_PresentFrame).
   // With bounce buffers the driver reads the frame buffer ahead of the panel, so the
