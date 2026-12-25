@@ -136,26 +136,17 @@ const GaugeView = (() => {
 
   // ---------------- Data sources ----------------
   // A face draws from one data source. LIVE is what the gauge (or Demo mode) is sending right now.
-  // The log viewer makes its own source with makeSource(true), so replaying a log never touches the
-  // live data and nothing live (gauge, simulator, demo) can overwrite it. A replay source is always
-  // treated as fresh, so a paused replay keeps showing its values instead of going blank.
-  // Each source keeps its own peaks and face-mood timers.
   const newMem = () => ({ boostPk: null, iatPk: null, runSince: 0, idleSince: 0 });
-  function makeSource(replay) {
-    return { replay: !!replay, frames: {}, status: { kmh: null, gear: null, held: 0, sim: 0, warn: 0, log: 0, t: 0 },
-      gps: { fix: 0, sats: 0, lat: 0, lon: 0, kmh: 0, course: 0, lap: 0, cur: 0, last: 0, best: 0, delta: null, sector: 0, progress: 0, gates: 0, t: 0 },
-      warns: [], mem: newMem() };
-  }
   const liveMem = newMem();
-  const LIVE = { replay: false, get frames() { return frames; }, get status() { return gaugeStatus; }, get gps() { return gpsStatus; },
+  const LIVE = { get frames() { return frames; }, get status() { return gaugeStatus; },
     get warns() { return diagWarns; }, mem: liveMem };
-  let cur = LIVE;                                  // source being drawn (render() is synchronous)
+  const cur = LIVE;
 
   // ---------------- Data ----------------
   const be16 = (d, o) => (d[o] << 8) | d[o + 1];
   function readData() {
-    const now = performance.now(), R = cur.replay, gs = cur.status;
-    const fr = id => { const f = cur.frames[id]; return f && (R || now - f.t < 1000) ? f.data : null; };
+    const now = performance.now(), gs = cur.status;
+    const fr = id => { const f = cur.frames[id]; return f && now - f.t < 1000 ? f.data : null; };
     const a = fr(0x360), b = fr(0x361), c = fr(0x362), l = fr(0x368), t = fr(0x372), e = fr(0x3E0), e1 = fr(0x3E1), tl = fr(0x3E9);
     const baro = t ? be16(t, 6) / 10 : 101.3;
     const d = {
@@ -165,8 +156,8 @@ const GaugeView = (() => {
       batt: t ? be16(t, 0) / 10 : null, tgtBoost: t ? be16(t, 4) / 10 : null,
       clt: e ? be16(e, 0) / 10 - 273.15 : null, iat: e ? be16(e, 2) / 10 - 273.15 : null, oilT: e ? be16(e, 6) / 10 - 273.15 : null,
       eth: e1 ? be16(e1, 4) / 10 : null, tgtLam: tl ? be16(tl, 4) / 1000 : null,
-      kmh: gs.t && (R || now - gs.t < 2000) ? gs.kmh : null,
-      gear: gs.t && (R || now - gs.t < 2000) ? gs.gear : null,
+      kmh: gs.t && now - gs.t < 2000 ? gs.kmh : null,
+      gear: gs.t && now - gs.t < 2000 ? gs.gear : null,
     };
     if (d.cltP !== null && d.cltP < -50) d.cltP = null;
     if (d.fuelP !== null && d.fuelP < -50) d.fuelP = null;
@@ -210,7 +201,7 @@ const GaugeView = (() => {
     const s = { mode: "gauge", title: "", lbl: ["", "", "", "", ""], seg: new Array(NSEG).fill(0), centre: "--", cw: false, unit: "", rows: [["", "", false], ["", "", false]] };
     const on = k => st(k + "_on");
     const run = d.rpm !== null && d.rpm > 400;
-    const boostPk = cur.mem.boostPk, iatPk = cur.mem.iatPk, gs = cur.status, gp = cur.gps;
+    const boostPk = cur.mem.boostPk, iatPk = cur.mem.iatPk, gs = cur.status;
     switch (type) {
       case 0: {          // boost
         const pu = st("pu"), mn = pu == 0 ? -100 : pu == 1 ? -1 : -10, step = pu == 0 ? 100 : pu == 1 ? 1 : 10;
@@ -294,21 +285,6 @@ const GaugeView = (() => {
         s.log = !(gs.log & 1) ? 0 : (gs.log & 2) ? 2 : 1;
         break;
       }
-      case 10: {         // lap timer (gauge GPS)
-        s.title = "LAP";
-        const fix = gp.fix && (cur.replay || performance.now() - gp.t < 2000);
-        s.seg = ring(0, 255, fix && gp.lap > 0 && gp.progress > 0 ? gp.progress : null, null, 0, 0);
-        const lt = ms => !ms ? "--" : `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}.${Math.floor(ms / 100) % 10}`;
-        s.big = 10; s.rowCell = 2.5;
-        s.centre = fix && gp.lap > 0 ? lt(gp.cur) : "--";
-        if (!fix) s.unit = "NO GPS";
-        else if (!gp.gates) s.unit = "HOLD = S/F";
-        else if (!gp.lap) s.unit = "CROSS S/F";
-        else if (gp.delta !== null) { const d = gp.delta; s.unit = (d < 0 ? "-" : "+") + (Math.abs(d) / 1000).toFixed(2); s.cw = d > 0; }
-        else s.unit = "LAP " + gp.lap;
-        s.rows = [["LAST", lt(gp.last), false], ["BEST", lt(gp.best), false]];
-        break;
-      }
       case 11: {         // face: reacts to the car (same rules as the gauge)
         s.mode = "face";
         const now = performance.now(), run = d.rpm !== null && d.rpm >= 100;
@@ -379,12 +355,10 @@ const GaugeView = (() => {
   // tile remembers what was last drawn on that canvas, so nothing is redrawn until it changes.
   // opts.clear: no dot grid, black background (easier to read small or in sunlight)
   // opts.simple: small face, so drop the dial numbers and bottom rows and keep the big number
-  // opts.src: where the data comes from (default: live). A replay source has its peaks set by the log viewer.
   function render(type, ctx, tile, opts) {
     opts = opts || {};
-    cur = opts.src || LIVE;
     const d = readData(), mem = cur.mem;
-    if (!cur.replay) {
+    {
       if (d.boost !== null && (mem.boostPk === null || d.boost > mem.boostPk)) mem.boostPk = d.boost;
       if (d.iat !== null && (mem.iatPk === null || d.iat > mem.iatPk)) mem.iatPk = d.iat;
     }
@@ -459,19 +433,19 @@ const GaugeView = (() => {
 
   // Tap on the keypad page sends the same keypad B buttons as the gauge (1 boost +, 2 boost -, 3 rotational idle)
   function tap(type, x, y) {
-    if (type !== 8) return;                       // (only live faces take taps; the replay face has no input)
+    if (type !== 8) return;                       //
     for (let b = 0; b < 4; b++) {
       const [bx, by] = KB[b];
       if (x < bx || x >= bx + KB_W || y < by || y >= by + KB_H) continue;
       flashBtn = b + 1; flashUntil = performance.now() + 150;
-      if (b === 0) cmd({ cmd: "key", btn: 2 }).catch(e => alert(e.message));
-      if (b === 1) cmd({ cmd: "key", btn: 1 }).catch(e => alert(e.message));
-      if (b === 2) cmd({ cmd: "hold", btn: 3, on: ((gaugeStatus.held >> 2) & 1) ? 0 : 1 }).catch(e => alert(e.message));
-      if (b === 3 && (gaugeStatus.log & 1)) cmd({ cmd: "log", on: (gaugeStatus.log & 2) ? 0 : 1 }).catch(e => alert(e.message));
+      if (b === 0) cmd({ cmd: "key", btn: 2 }).catch(e => say(e.message));
+      if (b === 1) cmd({ cmd: "key", btn: 1 }).catch(e => say(e.message));
+      if (b === 2) cmd({ cmd: "hold", btn: 3, on: ((gaugeStatus.held >> 2) & 1) ? 0 : 1 }).catch(e => say(e.message));
+      if (b === 3 && (gaugeStatus.log & 1)) cmd({ cmd: "log", on: (gaugeStatus.log & 2) ? 0 : 1 }).catch(e => say(e.message));
     }
   }
 
   function resetPeak(type) { if (type === 0) liveMem.boostPk = null; if (type === 6) liveMem.iatPk = null; }
 
-  return { render, tap, resetPeak, makeSource };
+  return { render, tap, resetPeak };
 })();

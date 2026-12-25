@@ -32,18 +32,11 @@ main{margin:0 auto;padding:12px 16px}
 main>section:not(#tab-gauge){max-width:620px;margin:0 auto}
 nav{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:2px solid var(--line);display:flex;z-index:20}
 nav button{flex:1 1 0;min-width:0;background:none;border:0;font:10px/1.25 var(--dot);color:var(--amber);min-height:60px;padding:0 2px;border-radius:0;overflow:hidden}
-nav button.plus{flex:0 0 44px;font-size:20px;color:var(--amber2)}
 nav button[aria-selected=true]{background:var(--amber);color:var(--bg)}
-section[hidden],.row[hidden]{display:none}
+section[hidden]{display:none}
 h2{font:16px var(--dot);margin:34px 0 10px;display:inline-block;background:var(--amber);color:var(--bg);padding:3px 12px}
 h2+*{clear:both}
 .lead{color:var(--amber2);font-size:.9rem;margin:0 0 10px}
-.tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
-.tile{background:var(--bg);border:2px solid var(--amber);padding:8px 10px}
-.tile .n{font:12px var(--dot)}
-.tile .v{font:32px/1.15 var(--dot)}
-.tile .u{font:12px var(--dot);margin-left:6px}
-.tile.alarm{border-color:var(--warn);color:var(--warn)}
 .status{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 4px}
 .chip{background:var(--bg);border:2px solid var(--amber);padding:2px 10px;font:12px var(--dot)}
 .chip.alarm{background:var(--warn);color:#fff;border-color:var(--warn)}
@@ -52,14 +45,6 @@ input,select{width:100%;font:15px var(--dot);color:var(--amber);background:var(-
 input::placeholder{color:var(--amber2)}
 input:focus,select:focus,button:focus-visible{outline:3px solid var(--pink);outline-offset:1px}
 .list{background:var(--bg);border:2px solid var(--amber);margin-top:10px}
-.row{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);font:14px var(--dot)}
-.row:last-child{border-bottom:0}
-.row .v{text-align:right}
-.row.stale .v{color:var(--amber2);opacity:.6}
-.pin{width:36px;height:36px;border:2px solid var(--line);background:var(--bg);font-size:1.1rem;color:var(--amber);border-radius:0}
-.pin[aria-pressed=true]{background:var(--amber);color:var(--bg);border-color:var(--amber)}
-.grp{font:12px var(--dot);padding:6px 12px;background:var(--dim);color:var(--amber)}
-.grp .sm{margin-left:8px}
 .keypad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .key{min-height:72px;border:2px solid var(--amber);background:var(--bg);font:14px var(--dot);color:var(--amber);padding:6px;touch-action:manipulation;user-select:none;border-radius:0}
 .key small{display:block;color:var(--amber2);font-size:11px}
@@ -73,60 +58,37 @@ label{display:block;font:12px var(--dot);color:var(--amber2);margin-bottom:4px}
 .card p{margin:0 0 8px;font:14px var(--dot)}
 .card.alarm{border-color:var(--warn)}
 .chk{display:flex;gap:10px;align-items:center}
-input[type=checkbox],.dx{appearance:none;-webkit-appearance:none;display:inline-block;flex:none;width:23px;height:23px;min-height:0;margin:0;padding:0;border:2px solid var(--amber);border-radius:0;background-color:var(--bg);background-position:center;background-size:15px 15px;background-repeat:no-repeat;vertical-align:-6px;cursor:pointer}
-input[type=checkbox]:checked,.dx.on{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='15' height='15' shape-rendering='crispEdges'%3E%3Cg fill='%23ED008C'%3E%3Crect x='12' y='3' width='3' height='3'/%3E%3Crect x='9' y='6' width='3' height='3'/%3E%3Crect x='0' y='9' width='3' height='3'/%3E%3Crect x='6' y='9' width='3' height='3'/%3E%3Crect x='3' y='12' width='3' height='3'/%3E%3C/g%3E%3C/svg%3E")}
-.chipck{display:inline-flex;align-items:center;gap:6px;font:12px var(--dot);border:2px solid var(--line);color:#6B4800;padding:4px 8px;margin:0 6px 6px 0;cursor:pointer;user-select:none}
-.chipck.sel{border-color:var(--amber)}
-.chipgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
-.chipgrid .chipck{margin:0;min-height:40px}
+input[type=checkbox]{appearance:none;-webkit-appearance:none;display:inline-block;flex:none;width:23px;height:23px;min-height:0;margin:0;padding:0;border:2px solid var(--amber);border-radius:0;background-color:var(--bg);background-position:center;background-size:15px 15px;background-repeat:no-repeat;vertical-align:-6px;cursor:pointer}
+input[type=checkbox]:checked{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='15' height='15' shape-rendering='crispEdges'%3E%3Cg fill='%23ED008C'%3E%3Crect x='12' y='3' width='3' height='3'/%3E%3Crect x='9' y='6' width='3' height='3'/%3E%3Crect x='0' y='9' width='3' height='3'/%3E%3Crect x='6' y='9' width='3' height='3'/%3E%3Crect x='3' y='12' width='3' height='3'/%3E%3C/g%3E%3C/svg%3E")}
 .sm{font:11px var(--dot);color:var(--amber2)}
-.bar{height:14px;border:2px solid var(--amber)}.bar>div{height:100%;background:var(--amber)}
-.frow{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border-bottom:1px solid var(--line);font:13px var(--dot)}
-.frow:last-child{border-bottom:0}
-.fbtn{display:flex;gap:6px}.fbtn .btn{min-height:34px;font-size:12px;padding:0 10px}
 .btn.red{border-color:var(--warn);color:var(--warn)}
-.lrow{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid var(--line);font:13px var(--dot)}
-.lrow:last-child{border-bottom:0}
 .ck2{display:flex;align-items:center;gap:8px;margin:0;font:13px var(--dot);color:var(--amber)}
-.num{width:76px;min-height:34px;padding:4px 6px;text-align:right}
-.seg{display:flex;gap:6px}.seg .btn{min-height:36px;font-size:13px;flex:1}
-#logCv{display:block;width:100%;height:260px;border:2px solid var(--line);touch-action:none;cursor:col-resize}
-.vbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}.vbar .btn{min-height:36px;font-size:12px;padding:0 10px}
-.rcard{border:2px solid var(--pink);background:var(--bg);margin:12px 0;padding:0 0 10px}
-.rtag{background:var(--pink);color:#fff;font:13px var(--dot);padding:4px 10px;display:flex;justify-content:space-between;gap:8px;align-items:center}
-.rtag select{width:auto;min-height:32px;padding:2px 6px;font-size:12px;background:var(--pink);color:#fff;border-color:#fff}
-.rtag select option{background:var(--bg);color:var(--amber)}
-.rface{display:block;aspect-ratio:1;border-radius:50%;border:3px solid #222;width:min(92%,360px);margin:10px auto 0}
-.hnd{border-radius:50%;box-sizing:border-box;border:3px solid #fff;cursor:grab;touch-action:none}
-.hnd.end{background:var(--amber)}.hnd.mid{background:var(--pink)}.hnd.tip{background:#fff;border-color:var(--pink)}
-.gctl{display:flex;gap:6px;align-items:center}.gctl .num{width:64px;min-height:34px;padding:2px 6px;text-align:right}
-#gpsBanner{background:var(--warn);color:#fff;font:12px/1.4 var(--dot);padding:6px 14px;text-align:center}
-#gpsBanner[hidden]{display:none}
 #linkMsg{background:var(--dim);border-bottom:2px solid var(--amber);color:var(--amber);font:14px/1.4 var(--body);padding:10px 14px;cursor:pointer}
 #linkMsg[hidden]{display:none}
 .srcTag{display:inline-block;font:12px var(--dot);padding:2px 10px;margin:0 0 8px;background:var(--pink);color:#fff}
-#logRead{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:4px;font:11px var(--dot);margin:8px 0}
 .pg{display:grid;grid-template-columns:auto 1fr auto auto;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);font:14px var(--dot)}
 .mv{width:44px;height:44px;border:2px solid var(--line);background:var(--bg);color:var(--amber);font:inherit;border-radius:0}
 .actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:16px 0}
 .actions .btn{width:100%}
-.block{border-top:2px solid var(--line);margin-top:30px;padding-top:4px}
-.block>h2:first-child{margin-top:20px}
 #msg{font:13px var(--dot);color:var(--amber2);min-height:1.5em}
-pre{background:#000;color:var(--amber);border:2px solid var(--line);padding:10px;font-size:.8rem;white-space:pre-wrap;word-break:break-all;max-height:260px;overflow:auto}
 .empty{background:var(--bg);border:2px dashed var(--line);padding:16px;color:var(--amber2);font:13px var(--dot)}
-.gbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 10px;padding-right:48px}
+.gbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 10px}
 body.gaugeMode{overflow:hidden;overscroll-behavior:none}
 body.gaugeMode main{padding-bottom:0}
-#tab-gauge{display:flex;flex-direction:column;overflow:hidden}
-#tab-gauge.chromeHidden>.gbar,#tab-gauge.chromeHidden>.dots,#tab-gauge.chromeHidden>.srcTag,#tab-gauge.chromeHidden>.lead{display:none}
+#tab-gauge{display:flex;flex-direction:column;overflow:hidden;touch-action:pan-y}
+#tab-gauge:fullscreen>.gbar,#tab-gauge:fullscreen .ft .ed{display:none}
+#tab-gauge:fullscreen>#srcBanner[hidden]{display:none}#tab-gauge:fullscreen>#srcBanner{margin-right:52px}
+#gExit{display:none}
+#tab-gauge:fullscreen>#gExit{display:block;position:absolute;top:6px;right:6px;width:48px;height:48px;padding:0;border:0;background:none;color:var(--amber);font:22px var(--dot);opacity:.5;z-index:2;cursor:pointer}
 #tab-gauge[hidden]{display:none}
 .gbar .btn{min-height:38px;font-size:13px;padding:0 12px}
-.dots{display:flex;justify-content:center;gap:2px;margin:0 0 4px}.dots[hidden]{display:none}
-.dots .dot{width:32px;height:28px;min-height:0;padding:0;border:0;background:none;position:relative}
-.dots .dot::after{content:"";position:absolute;left:50%;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border:2px solid var(--amber);border-radius:50%}
-.dots .dot.on::after{background:var(--amber)}
-#gCap{font:12px var(--dot);color:var(--amber2);margin-left:auto}
+.dots{display:flex;justify-content:center;gap:10px;margin:0 0 8px;min-height:8px}.dots[hidden]{display:none}
+.dots .dot{width:8px;height:8px;border:1px solid var(--amber);border-radius:50%}
+.dots .dot.on{background:var(--amber)}
+.faces.slide{animation:slide .16s ease-out}
+@keyframes slide{from{transform:translateX(var(--from));opacity:.3}}
+@media(prefers-reduced-motion:reduce){.faces.slide{animation:none}}
+.psteps{margin:0;padding-left:22px}.psteps li{margin:0 0 12px}
 .faces{display:grid;gap:12px;justify-content:center;align-content:center;flex:1;min-height:0;overflow:auto}
 .ft{position:relative}
 .face{display:block;aspect-ratio:1;border-radius:50%;border:3px solid #222;touch-action:none;width:100%}
@@ -136,19 +98,7 @@ body.gaugeMode main{padding-bottom:0}
 .ft .ed select{min-height:36px;padding:4px 6px;font-size:12px}
 .ft .ed button{min-height:36px;padding:0 10px;font-size:12px}
 #tab-gauge:fullscreen{background:var(--bg);padding:10px;height:calc(100vh / var(--fit,1)) !important}
-/* "?" help: explanations stay hidden until the page's ? is tapped */
 section{position:relative}
-.helpBtn{float:right;margin:4px 0 6px 10px;width:38px;height:38px;min-height:0;padding:0;border:2px solid var(--amber);background:var(--bg);color:var(--amber);font:18px var(--dot);border-radius:0;position:relative;z-index:1}
-#tab-gauge>.helpBtn{position:absolute;top:4px;right:0;margin:0}
-#tab-keypad:fullscreen>.helpBtn{display:none}
-section.showhelp>.helpBtn{background:var(--amber);color:var(--bg)}
-section:not(.showhelp) .lead:not(.msg){display:none}
-section .lead:not(.msg){border-left:3px solid var(--pink);padding-left:10px}
-.wl{display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);font:14px var(--dot)}
-.wl:last-child{border-bottom:0}
-.wl .v{color:var(--warn);text-align:right}
-.wl small{grid-column:1/-1;color:var(--amber2);font-size:11px}
-.switch{display:flex;align-items:center;justify-content:space-between;gap:12px}
 #tab-keypad:fullscreen{background:var(--bg);padding:10px;overflow:hidden;display:flex;flex-direction:column}
 #tab-keypad:fullscreen h2,#tab-keypad:fullscreen .lead,#tab-keypad:fullscreen #renameBtn{display:none}
 #tab-keypad:fullscreen .kfull{margin:0 0 8px}
@@ -162,14 +112,6 @@ details.sec[open]>summary{background:var(--amber);color:var(--bg)}
 details.sec>summary .pm::before{content:"+";font-size:20px}
 details.sec[open]>summary .pm::before{content:"-"}
 .secbody{padding:12px}
-.trkmap{height:360px;border:2px solid var(--line);background:#060300;z-index:0}
-#trkMap.amber .leaflet-tile-pane{filter:grayscale(1) invert(1) brightness(.75) sepia(1) saturate(2.2) hue-rotate(-12deg) contrast(1.1)}
-#trkMap.leaflet-container{background:#1F1400;font:12px var(--body)}
-#trkMap .leaflet-bar a{background:var(--bg);color:var(--amber);border-color:var(--line);font:18px var(--dot);border-radius:0}
-#trkMap .leaflet-bar{border:2px solid var(--amber);border-radius:0}
-#trkMap .leaflet-control-attribution{background:rgba(6,3,0,.8);color:var(--amber2);font:10px var(--body)}
-#trkMap .leaflet-control-attribution a{color:var(--amber)}
-.gateLbl{font:12px var(--dot);white-space:nowrap}
 .secbody>h2:first-child{margin-top:0}
 .mdl{position:fixed;inset:0;background:rgba(0,0,0,.82);z-index:50;display:flex;align-items:flex-end;justify-content:center}
 .mdl .box{background:var(--bg);border:2px solid var(--amber);border-bottom:0;width:100%;max-width:620px;max-height:calc(92vh / var(--fit,1));overflow:auto;padding:16px}
@@ -181,6 +123,30 @@ details.sec[open]>summary .pm::before{content:"-"}
 .mdl .opt small{display:block;font:13px var(--body);opacity:.8;margin-top:2px}
 .diff{width:100%;border-collapse:collapse;font-size:.88rem;margin:8px 0}.diff td,.diff th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left}
 .pr{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}.pr .nm{flex:1}.pr .act{font:11px var(--dot);color:var(--pink)}
+[hidden]{display:none !important}
+/* Start screen: shown until a gauge is connected (or the demo is running) */
+#start{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;min-height:calc(70vh / var(--fit,1));text-align:center}
+#start p{margin:0;color:var(--amber2)}
+#startBtn{font-size:22px;min-height:88px;width:100%;max-width:360px}
+#startBtn.connecting{background:transparent;color:var(--amber);border-style:dashed;animation:blink .8s steps(1) infinite}
+.link{background:none;border:0;color:var(--amber);font:16px var(--body);text-decoration:underline;min-height:48px;padding:0 16px;cursor:pointer}
+nav button{font-size:13px}
+nav button:disabled{opacity:.35}
+section[inert]{opacity:.35}
+#srcBanner{border:0;cursor:pointer;min-height:36px;align-self:flex-start}
+#toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--warn);color:#fff;font:14px var(--body);padding:10px 16px;z-index:60;max-width:90%}
+/* Settings and wizard */
+#carLine{font:18px var(--dot);margin:4px 0 0}
+#msg{position:sticky;top:60px;z-index:5;background:var(--bg);margin:4px 0;padding:4px 0}
+.secbody p,.mdl p{color:var(--amber2);font-size:.95rem;margin:0 0 10px}
+.secbody .grid,.secbody .grid3,.mdl .box>div{margin-bottom:12px}
+.ck2.big{min-height:48px;font-size:15px;gap:12px}
+.warnRow{border-bottom:1px solid var(--line)}.warnRow:last-child{border-bottom:0}
+.pg{padding:8px 0}.pg label{margin:0;font-size:14px;color:var(--amber);padding:12px 0}
+.pr .btn{min-height:44px;padding:0 12px}
+details.sub>summary{font:14px var(--dot);min-height:48px;display:flex;align-items:center;cursor:pointer;text-decoration:underline}
+.mdl p.err{color:var(--warn);min-height:1.5em;margin:0}
+.diff{font-size:.95rem}.diff td,.diff th{padding:8px 6px}.diff th{color:var(--amber2);font-weight:400}
 </style></head><body>
 
 <header>
@@ -189,173 +155,48 @@ details.sec[open]>summary .pm::before{content:"-"}
  <span id="state" role="status">Not connected</span>
  <button class="btn" id="connectBtn" type="button">Connect</button>
 </header>
-<div id="gpsBanner" role="status" hidden></div>
 <div id="linkMsg" role="status" hidden></div>
 
 <main>
-<section id="tab-gauge">
+<div id="start">
+ <button class="btn" id="startBtn" type="button">Connect</button>
+ <p id="startTxt">Turn the gauge on and stay close to it.</p>
+ <button class="link" id="demoBtn" type="button">Try the demo</button>
+</div>
+
+<section id="tab-gauge" hidden>
  <div class="gbar">
-  <button class="btn" id="gAdd" type="button">+ Add gauge</button>
   <button class="btn ghost" id="gEdit" type="button">Edit</button>
   <button class="btn ghost" id="gFull" type="button">Full screen</button>
+  <button class="btn" id="gAdd" type="button" hidden>+ Add gauge</button>
   <button class="btn ghost" id="gAddScreen" type="button" hidden>+ Screen</button>
   <button class="btn ghost" id="gDelScreen" type="button" hidden>Remove screen</button>
-  <span id="gCap"></span>
  </div>
- <div id="gDots" class="dots" role="group" aria-label="Gauge screens" hidden></div>
- <div id="srcBanner" class="srcTag" hidden></div>
- <p class="lead">Gauges fill the screen as big as they can. When one more would be too small, Add gauge starts a new screen: tap the dots to move between screens. Swipe a gauge to change its page, or use Edit (where you can also add or remove screens). On the keypad page, tap the buttons to use them. Hold 2 seconds on boost or IAT to reset the peak.</p>
+ <button id="gExit" type="button" aria-label="Exit full screen">X</button>
+ <div id="gDots" class="dots" role="img" hidden></div>
+ <button id="srcBanner" class="srcTag" type="button" hidden></button>
  <div class="faces" id="faces"></div>
-</section>
-
-<section id="tab-live" hidden>
- <p class="lead">Live data from the car, relayed by the gauge. Warnings come first, then the channels you've pinned, then every channel the ECU sends. Use the search box and Show menu to narrow the list.</p>
- <div class="status" id="statusChips"></div>
- <h2>Warnings</h2>
- <p class="lead">Live from the gauge. Dismissing here does the same as tapping the warning on the gauge.</p>
- <div class="list" id="warnList"><div class="empty">Connect to the gauge to see warnings.</div></div>
- <div class="actions"><button class="btn" id="ackBtn" type="button">Dismiss on gauge</button></div>
- <details class="sec" id="histSec"><summary><span>Warning history</span><span class="pm" aria-hidden="true"></span></summary><div class="secbody">
-  <p class="lead">Every warning this device has seen while connected, with the worst value reached. Kept on this device.</p>
-  <div class="list" id="histList"></div>
-  <div class="actions"><button class="btn ghost" id="histClear" type="button">Clear history</button></div>
- </div></details>
- <h2>Pinned</h2>
- <div id="pinned"></div>
- <div class="actions"><button class="btn ghost" id="pinEdit" type="button">Choose pinned channels</button></div>
- <div id="pinPick" hidden>
-  <p class="lead">Tick the channels to show at the top. Untick to remove them.</p>
-  <input id="pinSearch" placeholder="Search channels" style="margin-bottom:10px">
-  <div id="pinGrid" class="chipgrid"></div>
-  <div class="actions"><button class="btn pink" id="pinDone" type="button">Done</button><button class="btn ghost" id="pinNone" type="button">Clear all</button></div>
- </div>
- <h2>All channels</h2>
- <div class="grid">
-  <div><label for="search">Search</label><input id="search" placeholder="oil, boost, EGT"></div>
-  <div><label for="rate">Update rate</label><select id="rate"><option value="5">5 per second</option><option value="10" selected>10 per second</option><option value="20">20 per second</option><option value="50">50 per second</option></select></div>
- </div>
- <div style="margin-top:10px"><label for="showMode">Show</label>
-  <select id="showMode"><option value="used">In use (auto-detected)</option><option value="data">All with data</option><option value="all">Everything</option></select></div>
- <p class="lead msg" id="usedNote" style="margin-top:6px"></p>
- <div class="list" id="channels"></div>
 </section>
 
 <section id="tab-keypad" hidden>
  <div class="actions kfull"><button class="btn" id="kpFull" type="button">Full screen</button></div>
- <h2>CAN keypad B</h2>
- <p class="lead">Tap = one press. Press and hold for 1 second = latch the button on (it turns yellow) until you tap it again. Use Rename buttons below to label them.</p>
  <div class="status" id="trimChips"></div>
  <div class="keypad" id="keypad"></div>
-</section>
-
-
-<section id="tab-logs" hidden>
- <h2>Recording</h2>
- <p class="lead">Logs are recorded on the gauge's SD card, not on your device. <b>Start log</b> begins or ends one by hand. The gauge can also start and stop by itself (when the engine runs or the car moves) and keeps a few seconds from before the trigger: set that under Logging settings.</p>
- <div class="card"><div class="switch"><p style="margin:0" id="recState"></p><button class="btn pink" id="recBtn" type="button">Start log</button></div></div>
- <details class="sec" id="logSetSec"><summary><span>Logging settings</span><span class="pm" aria-hidden="true"></span></summary><div class="secbody"><div id="logSettings"><div class="empty">Connect to load the logging settings.</div></div></div></details>
- <h2>SD card</h2>
- <p class="lead">Space used on the gauge's card and the logs stored on it. Tap a log to download and view it here. <b>Refresh</b> re-reads the card. <b>Delete all</b> removes every log (not the car profiles).</p>
- <div id="logStore"></div>
- <div class="actions" style="margin:10px 0"><button class="btn ghost" id="logRefresh" type="button">Refresh</button><button class="btn ghost red" id="delAll" type="button">Delete all</button></div>
- <p class="lead msg" id="logMsg" role="status"></p>
- <div class="list" id="fileList"></div>
- <h2>On this device</h2>
- <p class="lead">Logs already downloaded to this device. They stay here and open without the gauge connected.</p>
- <div class="list" id="localList"></div>
- <div id="viewer" hidden>
-  <h2 id="logTitle">Log</h2>
-  <div class="vbar"><button class="btn ghost" id="logMode" type="button">Overlay</button><button class="btn ghost" id="logClose" type="button">Close</button></div>
-  <div id="logRead"></div>
-  <canvas id="logCv" aria-label="Log graph"></canvas>
-  <div class="vbar">
-   <button class="btn pink" id="logPlay" type="button">Play</button>
-   <button class="btn ghost" data-sp="1" type="button">1x</button><button class="btn" data-sp="2" type="button">2x</button><button class="btn ghost" data-sp="4" type="button">4x</button>
-   <button class="btn ghost" id="zOut" type="button" aria-label="Zoom out">-</button><button class="btn ghost" id="zIn" type="button" aria-label="Zoom in">+</button><button class="btn ghost" id="zFit" type="button">Fit</button>
-   <span id="logTime" style="margin-left:auto;font:14px var(--dot)">0:00.0</span>
-  </div>
-  <div class="rcard" id="rCard">
-   <div class="rtag"><span>REPLAY (not live)</span><select id="rPage" aria-label="Gauge page to replay"></select></div>
-   <canvas class="rface" id="rFace" width="480" height="480" aria-label="Replay gauge face"></canvas>
-  </div>
-  <div id="logMapBox" hidden>
-   <canvas id="logMap" aria-label="GPS track map" style="display:block;width:100%;height:240px;border:2px solid var(--line);margin-top:8px;cursor:pointer"></canvas>
-   <div id="logLaps" style="margin-top:8px"></div>
-  </div>
-  <div id="logChips" class="chipgrid"></div>
-  <p class="lead">Drag the graph to move the cursor, pinch or scroll to zoom. Red marks show where a warning tripped. The gauge face above shows the log at the cursor, in the same units as your gauge. Logs are viewed here and in the app only; the gauge itself only records them.</p>
- </div>
-</section>
-
-<section id="tab-lap" hidden>
- <h2>Lap timer</h2>
- <div id="gpsBox"></div>
+ <p class="lead">Tap to press. Hold for 1 second to keep a button on; tap it again to turn it off.</p>
 </section>
 
 <section id="tab-settings" hidden>
- <div class="card" id="profBar"></div>
- <p class="lead">Every gauge setting lives here. They are saved on this device for each car, so you can look at and change them even when the gauge isn't connected; changes are sent to the gauge next time you connect (it asks first if they differ).</p>
- <div class="actions"><button class="btn" id="wizBtn" type="button">Setup wizard</button><button class="btn ghost" id="custBtn" type="button">Customise tabs</button></div>
- <p class="lead"><b>Setup wizard</b> asks a few questions (what's fitted, GPS check, units) and switches on the right pages and warnings. Run it again any time. <b>Customise tabs</b> chooses which optional tabs (CAN keypad, Lap timer) show in the bar at the bottom.</p>
- <div id="settingsBody"><div class="empty">Connect to the gauge to load its settings.</div></div>
+ <p id="carLine"></p>
  <p id="msg" role="status"></p>
-</section>
-
-<section id="tab-device" hidden>
- <h2>Gauge</h2>
- <p class="lead">Which gauge you're connected to. <b>Disconnect</b> closes the Bluetooth link (the app won't reconnect until you tap Connect). <b>Reset gauge settings</b> puts every setting on the gauge back to its defaults; this device's saved copy then follows what the gauge now has.</p>
- <div class="card" id="devInfo">Not connected.</div>
- <div class="actions">
-  <button class="btn ghost" id="forgetBtn" type="button">Disconnect</button>
-  <button class="btn warn" id="defaultsBtn" type="button">Reset gauge settings</button>
- </div>
- <details class="sec" id="profSec"><summary><span>Car profile</span><span class="pm" aria-hidden="true"></span></summary><div class="secbody">
- <p class="lead">Saves the settings for one car, so you can switch between cars. Open this only when you want to save, rename or switch cars.</p>
- <div id="profBox"></div>
- </div></details>
- <h2>Opening the app</h2>
- <div class="card">
-  <label for="startTab">Screen to open first</label>
-  <select id="startTab"><option value="gauge">Gauge</option><option value="keypad">CAN keypad</option><option value="live">Live</option><option value="lap">Lap timer</option><option value="logs">Logs</option></select>
-  <div class="lead" style="margin:8px 0 0">The screen the app opens on each time you start it on this device. It does not change what the gauge itself shows. Handy for a head unit: set it to Gauge (then use Full screen) or CAN keypad.</div>
- </div>
- <h2>Gauge look</h2>
- <div class="card">
-  <div class="grid"><div><label for="faceStyle">Display style</label><select id="faceStyle"><option value="dot">Dot matrix</option><option value="clear">Clear (no dots, black)</option></select></div></div>
-  <div class="lead" style="margin:8px 0 0">Saved separately on each device, laptop or head unit. Clear is easier to read on small screens and in sunlight. Gauges are always as big as the screen allows. Smaller ones automatically hide the dial numbers and bottom rows so the main reading stays readable.</div>
- </div>
- <h2>Connecting</h2>
- <div class="card">
-  <div class="lrow" id="autoConnRow" style="border:0;padding:0"><label class="ck2"><input type="checkbox" id="autoConn"> Connect automatically when the app opens</label></div>
-  <div class="lead" style="margin:8px 0 0">After the first time you connect, the app looks for the gauge by itself each time it opens (needs a recent version of Chrome). If it can't, just tap Connect.</div>
- </div>
- <details class="sec" id="devSec"><summary><span>Developer tools</span><span class="pm" aria-hidden="true"></span></summary><div class="secbody">
- <p class="lead">For testing and bench work only. Nothing here is needed to use the gauge in the car.</p>
- <h2>Demo mode</h2>
- <div class="card">
-  <div class="lrow" style="border:0;padding:0"><label class="ck2"><input type="checkbox" id="demoOn"> Show demo data when no gauge is connected</label></div>
-  <div class="lead" style="margin:8px 0 0">The app makes up realistic data by itself (idle, a full-throttle run with boost, then off the throttle) so you can try every page without the gauge. It stops as soon as a gauge connects.</div>
- </div>
- <h2>Bench test</h2>
- <p class="lead">Makes the gauge generate realistic fake Haltech data (a 24 second loop: idle, a full-throttle run through 1st to 4th with boost, then idle). The gauge and this app behave as if the car is running. It switches off by itself on restart or if real ECU data appears, and keypad frames are never sent to the car while it runs. Boost + and − on the Keypad tab move the simulated target boost.</p>
- <div class="actions"><button class="btn" id="simBtn" type="button">Start simulator</button></div>
- <h2>Command console</h2>
- <p class="lead">Send a raw command to the gauge, e.g. {"cmd":"info"}</p>
- <div class="grid" style="grid-template-columns:1fr auto"><input id="cmdIn" value='{"cmd":"info"}'><button class="btn" id="cmdSend" type="button">Send</button></div>
- <pre id="console"></pre>
-</div></details>
+ <div id="settingsBody"></div>
 </section>
 </main>
 
-<nav role="tablist" id="nav"></nav>
+<nav role="tablist" id="nav" hidden></nav>
 
 <script src="haltech.js"></script>
 <script src="gauge.js"></script>
 <script src="demo.js"></script>
-<link rel="stylesheet" href="leaflet/leaflet.css">
-<script src="leaflet/leaflet.js"></script>
-<script src="logs.js"></script>
-<script src="profile.js"></script>
-<script src="track.js"></script>
+<script src="cars.js"></script>
 <script src="app.js"></script>
 </body></html>
