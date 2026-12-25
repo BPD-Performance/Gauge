@@ -1,3 +1,19 @@
+# Connection and auto-fit fixes (2026-12-25, branch fix/app-connect-fit, cache v31)
+- Auto-fit: Chrome's "Desktop site" mode lays the app out about 980 px wide, so everything was tiny on the phone (seen on the user's new phone). A page cannot switch that mode off, so on a touch phone the app now enlarges itself to match the real screen. Nothing changes where the page already fits.
+- New phone and PIN: the app waited 6 seconds for the first reply, including the time spent typing the PIN. It now allows 60 seconds, shows a message about the PIN, and tries again if the first command fails right after pairing.
+- Auto-fit is checked again shortly after a rotation and whenever the app is reopened (one early test missed the first size change).
+- Every connection step has a time limit, so it cannot stay on "Connecting". Tapping the button while it says Connecting stops it. After a failed Connect, the next tap shows the list of gauges again.
+- "Connected" now appears only after the gauge has answered, and a slow reply afterwards no longer changes it to "Reconnecting".
+- Only one reconnect attempt runs at a time.
+- Fixed: a drop while a command was waiting for its reply blocked every later command, even after reconnecting. Commands also never carry over to a later connection.
+- Connection problems show in a bar under the header instead of a pop-up.
+- PC tested with a pretend gauge and pretend phone screen: 25 s PIN entry, missed reply, drop with a command waiting, out of range for 60 s (8 attempts, never two at once; before the fix they multiplied), stuck connect, cancel, first command failing, gauge never answering. Layout at 412 px, 980 px as a phone, 980 px as a PC, and rotating.
+- NOT tested: a real phone, real Bluetooth or PIN entry, the real gauge, the head unit, real full screen in desktop mode, the lap timer map and log graphs when enlarged. That the PIN wait caused the user's "no reply" is the likely reading, not confirmed.
+- Known gaps: blank number boxes and the offline copy bugs are not fixed here.
+
+# Notes only (2026-12-24, branch core/basic-setup)
+- Added CLAUDE.md, docs/STATUS.md and docs/DECISIONS.md. No app code changed, so the cache stays at v30.
+
 # Stale cache fix (branch fix/stale-cache, cache v30)
 - After an update the phone could run a mix of old and new files (old index.html with new app.js), which crashed the page: Add/Edit missing, Device still showing the removed "Gauge size". Reproduced by running the old page with the new script.
 - Likely cause: the service worker fetched files through the browser's 10-minute cache. Install now uses cache:"reload" and every page load uses cache:"no-cache" (still works offline from the saved copy).
