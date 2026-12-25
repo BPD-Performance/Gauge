@@ -26,7 +26,12 @@ function fitScreen() {
   root.style.setProperty("--fit", fitZoom);       // for the few styles that use the screen height (vh)
 }
 fitScreen();
-window.addEventListener("resize", fitScreen);      // before the gauges re-measure themselves (added first, so it runs first)
+let fitTimer = 0;
+window.addEventListener("resize", () => {          // added first, so it runs before the gauges re-measure themselves
+  fitScreen();
+  clearTimeout(fitTimer);                          // while rotating, the screen size can arrive late: check again once it settles
+  fitTimer = setTimeout(() => { fitScreen(); layoutFaces(); }, 300);
+});
 
 let dev = null, rxC = null, connected = false, userDisconnect = false, retryMs = 2000;
 let S = null;                                   // gauge settings (the saved copy from this device while not connected)
@@ -866,10 +871,11 @@ window.addEventListener("resize", () => layoutFaces());
 // re-measure, and measure again a moment later when the browser has settled.
 function refreshFaces() {
   tileEls.forEach(t => { t.sig = ""; });
+  fitScreen();
   showChrome();
   layoutFaces();
   requestAnimationFrame(layoutFaces);
-  setTimeout(() => { tileEls.forEach(t => { t.sig = ""; }); layoutFaces(); }, 300);
+  setTimeout(() => { tileEls.forEach(t => { t.sig = ""; }); fitScreen(); layoutFaces(); }, 300);
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshFaces(); });
 window.addEventListener("pageshow", refreshFaces);
