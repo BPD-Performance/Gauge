@@ -1,3 +1,16 @@
+# Three tabs, setup wizard and My cars (2026-12-25, branch feature/three-tabs, cache v33)
+- The app now follows the Bluetooth link. Not connected: one big Connect button and a demo link. Connected: Gauges, Keypad (only if switched on for this car) and Settings. A dropout greys Keypad and Settings out until the link is back.
+- Setup and Device are now one Settings page: My cars, Pages, Warnings, Display, Advanced. No Save button: each change is sent, read back and sent once more if the gauge did not keep it.
+- Setup wizard opens by itself on a gauge that is not set up: name, sensors and keypad, units, main limits, save. Nothing is sent before Finish.
+- My cars: add, use, rename, delete. Each car also keeps its own gauge screens. The gauge always holds the correct copy, so the "settings are different" question is gone (bug 7).
+- Fixed: blank or wrong number boxes are refused and put back (bug 8). The offline copy is saved whole, opens first, and cannot be spoilt by a server error or weak signal (bug 9).
+- Fixed: the demo's made-up peak values no longer stay on the real gauge screen. Gauges use the empty Edit space in full screen. Keypad problems show as a short message, not a pop-up.
+- Removed (all in archive/full-2026-12): GPS, lap timer, maps, Logs, Live, warning history, command console, saving a car to a file or the SD card, the ? help buttons, auto-connect and first-screen options (auto-connect is always on). Old saved map tiles are cleared from the phone. Logs already on the phone are not deleted, but this version cannot open them.
+- On connecting, the app switches off the gauge's Lap timer and Face pages, and GPS as the speed source.
+- PC tested with a pretend gauge: 59 checks of the whole flow, slow PIN entry, dropouts, failed connections, full screen at three sizes, and the real update from v32 to v33 including offline.
+- NOT tested: a real phone, real Bluetooth, the real gauge, the head unit.
+- Known gaps: hiding the keypad is only in the app and on the gauge's page; the gauge still sends keypad messages (gauge bug 4). Changes made offline in an older version and never sent are dropped. The Face drawing code is still in gauge.js.
+
 # Simple screens and pairing steps (2026-12-25, branch feature/simple-screens, cache v32)
 - Full screen shows only the gauges, the screen dots and a dim X in the corner. Touching a gauge or the keypad no longer brings the top bar down, and the help icon is hidden. Leave with the X or Android's Back. The DEMO or SIMULATOR banner stays visible in full screen.
 - Swipe left or right anywhere on the Gauge tab to change screens; it goes round from the last to the first. The dots are only markers now. Arrow keys do the same on a PC.

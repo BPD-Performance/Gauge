@@ -1,7 +1,7 @@
 "use strict";
 // Demo mode: when no gauge is connected, the app can make up realistic data itself (the same
 // 24-second loop as the gauge's simulator: idle, a full-throttle run through 1st-4th with boost,
-// then off the throttle). Everything that reads live data works: Gauge tab, Live, Diag, logs.
+// then off the throttle).
 const Demo = (() => {
   let timer = null, t0 = 0;
   const be = (d, o, v) => { v = Math.round(v) & 0xFFFF; d[o] = v >> 8; d[o + 1] = v & 255; };
@@ -32,6 +32,6 @@ const Demo = (() => {
     Object.assign(gaugeStatus, { kmh, gear: gear || 0, t: now, sim: 1 });
   }
   function start() { if (timer) return; t0 = performance.now(); timer = setInterval(tick, 50); tick(); }
-  function stop() { if (!timer) return; clearInterval(timer); timer = null; for (const k in frames) delete frames[k]; gaugeStatus.sim = 0; gaugeStatus.t = 0; }
+  function stop() { if (!timer) return; clearInterval(timer); timer = null; for (const k in frames) delete frames[k]; gaugeStatus.sim = 0; gaugeStatus.t = 0; GaugeView.resetPeak(0); GaugeView.resetPeak(6); }   // made-up peaks must not stay behind
   return { start, stop, get running() { return !!timer; } };
 })();

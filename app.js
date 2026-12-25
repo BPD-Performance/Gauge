@@ -34,21 +34,14 @@ window.addEventListener("resize", () => {          // added first, so it runs be
 });
 
 let dev = null, rxC = null, connected = false, userDisconnect = false, retryMs = 2000;
-let S = null;                                   // gauge settings (the saved copy from this device while not connected)
+let S = null;                                   // gauge settings (this phone's copy of the car until the gauge has sent its own)
 let gaugeInfo = null;
 const frames = {};                              // latest CAN data by ID: {data, t}
 const gaugeStatus = { kmh: null, gear: null, held: 0, sim: 0, warn: 0, dyno: 0, log: 0, t: 0 };
-let diagWarns = [];
-const gpsStatus = { fix: 0, sats: 0, lat: 0, lon: 0, kmh: 0, course: 0, lap: 0, cur: 0, last: 0, best: 0, delta: null, sector: 0, progress: 0, gates: 0, t: 0 };                             // active warnings from the gauge (Live tab and gauge screen)
+let diagWarns = [];                             // active warnings from the gauge (Alerts page)
 
 // ---------------- Command channel ----------------
 let lineBuf = "", waiters = [], chain = Promise.resolve();
-
-function logConsole(dir, text) {
-  const c = $("console");
-  c.textContent = (c.textContent + `${dir} ${text}\n`).slice(-6000);
-  c.scrollTop = c.scrollHeight;
-}
 
 function onTx(e) {
   lineBuf += dec.decode(e.target.value);
@@ -57,7 +50,6 @@ function onTx(e) {
     const line = lineBuf.slice(0, i).trim();
     lineBuf = lineBuf.slice(i + 1);
     if (!line) continue;
-    logConsole("◀", line);
     let r; try { r = JSON.parse(line); } catch { r = { ok: false, err: "bad reply" }; }
     // Replies carry the id of the command they answer. With two apps connected (e.g. a phone and
     // the head unit) both hear every reply, so anything that isn't ours is ignored.
@@ -87,7 +79,6 @@ function cmd(obj, { linkUp = false, writeMs = WRITE_WAIT } = {}) {
     const fail = err => { clearTimeout(w.timer); waiters = waiters.filter(x => x !== w); reject(err); };
     w.timer = setTimeout(() => fail(new Error("the gauge is not accepting commands")), writeMs);
     waiters.push(w);
-    logConsole("▶", text);
     writeText(text).then(() => {
       if (!waiters.includes(w)) return;          // already answered, or the link dropped
       clearTimeout(w.timer);
@@ -118,14 +109,6 @@ function onLive(e) {
     gaugeStatus.sim = n >= 11 ? v.getUint8(10) : 0;
     gaugeStatus.dyno = n >= 14 ? v.getUint8(13) : 0;
     gaugeStatus.log = n >= 15 ? v.getUint8(14) : 0;
-  } else if (type === 0x03) {
-    Logs.onChunk(v);                             // log file download
-  } else if (type === 0x04 && n >= 37) {   // GPS and lap timer
-    const d = v.getInt32(30, true);
-    Object.assign(gpsStatus, { fix: v.getUint8(2), sats: v.getUint8(3), lat: v.getInt32(4, true) / 1e7, lon: v.getInt32(8, true) / 1e7,
-      kmh: v.getUint16(12, true) / 10, course: v.getUint16(14, true) / 10, lap: v.getUint16(16, true), cur: v.getUint32(18, true),
-      last: v.getUint32(22, true), best: v.getUint32(26, true), delta: d === -2147483648 ? null : d, sector: v.getUint8(34),
-      progress: v.getUint8(35), gates: v.getUint8(36), t: now });
   }
 }
 
@@ -138,6 +121,8 @@ function setState(text, isConnected) {
   b.textContent = isConnected ? "Connected" : busy ? "Connecting" : "Connect";
   b.classList.toggle("connected", isConnected);
   b.classList.toggle("connecting", busy);
+  if (!isConnected && !busy) hadLink = false;     // really disconnected, not just a dropout
+  showLink();
 }
 
 // Message under the header, for connection help and problems. Tap to close.
@@ -153,6 +138,8 @@ const STEP_WAIT = 20000;                          // longest wait for each conne
 const PIN_WAIT = 60000;                           // first command: a new phone has to type the gauge's PIN here
 const PIN_HINT = "Waiting for the PIN. Swipe the gauge to its Setup page to see it, then type it in when Android asks. No PIN box? Check your notifications.";
 const pause = ms => new Promise(r => setTimeout(r, ms));
+let endMsg = "";                                  // why the app itself is about to disconnect
+let settingsOk = false, hadLink = false;          // settings have arrived on this connection / a connection was up and may come back
 let linking = false, linkNo = 0, abortLink = null, retryTimer = 0;
 
 // Forget the current link. Anything still waiting for a reply is told, so nothing hangs.
@@ -216,30 +203,29 @@ async function openLink() {
 }
 
 async function afterLink() {
-  const link = linkNo, info = gaugeInfo;
-  $("devInfo").innerHTML = `<p>${info.name || "BPD Gauge"}</p>Firmware ${info.fw}, protocol ${info.proto}`;
-  await cmd({ cmd: "time", t: Math.floor(Date.now() / 1000), tz: -new Date().getTimezoneOffset() }).catch(() => {});   // dates the logs
+  const link = linkNo;
+  await cmd({ cmd: "time", t: Math.floor(Date.now() / 1000), tz: -new Date().getTimezoneOffset() }).catch(() => {});   // sets the gauge's clock
   await subscribe().catch(() => subscribe()).catch(() => {});
+  for (let i = 1; link === linkNo; i++) {
+    try { await loadSettings(); return; }
+    catch { if (i >= 3) break; await pause(1000); }
+  }
   if (link !== linkNo) return;
-  await loadSettings().catch(() => { if (link === linkNo) linkMsg("Connected, but the gauge's settings did not load. Go to Setup and tap Reload from gauge."); });
+  endMsg = "Connected, but the gauge's settings did not load. Tap Connect to try again.";
+  userDisconnect = true; dev.gatt.disconnect();
 }
 
-// Only ask for what's on screen: every CAN ID on the Live tab, otherwise just the IDs the
-// gauge faces, warnings and Keypad use. Fewer IDs leave room for faster update rates.
+// The CAN IDs the gauge faces and the keypad use, 10 times a second
 const FACE_IDS = [0x360, 0x361, 0x362, 0x368, 0x372, 0x3E0, 0x3E1, 0x3E4, 0x3E9];
-let liveTab = false;
-async function subscribe() {
-  if (connected) await cmd({ cmd: "sub", ids: liveTab ? [] : FACE_IDS, hz: +$("rate").value });
-}
+async function subscribe() { if (connected) await cmd({ cmd: "sub", ids: FACE_IDS, hz: 10 }); }
 
 function onDisconnected(e) {
   if (e && e.target !== dev) return;              // a gauge we no longer use
   if (linking) { if (rxC && abortLink) abortLink(new Error("the gauge disconnected")); return; }   // openLink reports it
   if (!connected) return;                         // we closed it ourselves after a failed attempt
   clearLink("the gauge disconnected");
-  linkMsg("");
-  diagWarns = []; renderDiag(); Prof.renderBar();
-  $("gpsBanner").hidden = true;
+  linkMsg(endMsg); endMsg = "";
+  diagWarns = []; settingsOk = false;
   setState(userDisconnect ? "Not connected" : "Reconnecting…", false);
   if (!userDisconnect) retryLater();
 }
@@ -263,12 +249,12 @@ function stopLinking() {
 }
 
 // First time on this phone: Android's own pop-up only says Allow or Pair, so explain the PIN before it appears
-if (localStorage.getItem("pairedOk") === null && Prof.active() && Prof.active().lastConnected) localStorage.setItem("pairedOk", "1");   // connected before this version
+if (localStorage.getItem("pairedOk") === null && Cars.active() && Cars.active().lastConnected) localStorage.setItem("pairedOk", "1");   // connected before this version
 let pairStepsOpen = false;
 async function pairSteps() {
   if (pairStepsOpen) return false;
   pairStepsOpen = true;
-  const go = await Prof.modal((box, close) => {
+  const go = await Cars.modal((box, close) => {
     box.innerHTML = `<h3>First time on this phone</h3>
       <ol class="psteps"><li>Swipe the <b>gauge</b> to its <b>Setup</b> page. It shows a 6-digit PIN.</li>
       <li>Pick the gauge from the list, then tap <b>Allow</b> or <b>Pair</b> when Android asks.</li>
@@ -345,114 +331,7 @@ function channelValue(key) {
   if (!f || now - f.t > 2000) return null;
   return fmtChannel(c, haltechRaw(f.data, c.from, c.to, c.sg));
 }
-const channelName = key => (DERIVED.find(x => x.key === key) || H.find(x => x.key === key) || { name: key }).name;
-
-// ---------------- Live tab ----------------
 const findKey = (id, name) => (H.find(c => c.id === id && c.name === name) || {}).key;
-let pins = JSON.parse(localStorage.getItem("pins") || "null") || [
-  "d_boost", findKey(0x360, "RPM"), findKey(0x361, "Oil pressure"), findKey(0x3E0, "Coolant temperature"),
-  findKey(0x368, "Wideband sensor 1"), findKey(0x372, "Target boost")].filter(Boolean);
-const rowEls = {};
-
-function savePins() { localStorage.setItem("pins", JSON.stringify(pins)); buildPinned(); syncPinButtons(); }
-function togglePin(key) { pins = pins.includes(key) ? pins.filter(k => k !== key) : [...pins, key]; savePins(); }
-
-function buildPinned() {
-  $("pinned").innerHTML = pins.length
-    ? `<div class="tiles">${pins.map(k => `<div class="tile" data-k="${k}"><div class="n">${channelName(k)}</div><span class="v">--</span><span class="u"></span></div>`).join("")}</div>`
-    : `<div class="empty">Nothing pinned. Use Choose pinned channels, or tap ☆ next to any channel below.</div>`;
-}
-
-// Pinned picker: every channel with a tick box
-function buildPinPicker() {
-  const q = $("pinSearch").value.trim().toLowerCase();
-  const all = [...DERIVED.map(d => ({ key: d.key, name: d.name })), ...H.map(c => ({ key: c.key, name: c.name }))];
-  $("pinGrid").innerHTML = all.filter(c => !q || c.name.toLowerCase().includes(q)).map(c => { const on = pins.includes(c.key);
-    return `<span class="chipck${on ? " sel" : ""}" data-pk="${c.key}" style="${on ? "color:var(--amber)" : ""}"><span class="dx${on ? " on" : ""}"></span>${c.name}</span>`; }).join("");
-  $("pinGrid").querySelectorAll("[data-pk]").forEach(e => e.onclick = () => { togglePin(e.dataset.pk); buildPinPicker(); });
-}
-$("pinEdit").onclick = () => { const show = $("pinPick").hidden; $("pinPick").hidden = !show; $("pinEdit").textContent = show ? "Hide channel picker" : "Choose pinned channels"; if (show) buildPinPicker(); };
-$("pinDone").onclick = () => { $("pinPick").hidden = true; $("pinEdit").textContent = "Choose pinned channels"; };
-$("pinNone").onclick = () => { if (confirm("Remove every pinned channel?")) { pins = []; savePins(); buildPinPicker(); } };
-$("pinSearch").oninput = buildPinPicker;
-
-// Which channels the Live list shows (remembered). "In use" learns as data arrives and is kept,
-// so channels that only change while driving (boost, speed) stay listed once they've been seen.
-const usedKeys = new Set(JSON.parse(localStorage.getItem("usedKeys") || "[]"));
-let usedDirty = false, usedSaved = 0;
-$("showMode").value = localStorage.getItem("showMode") || "used";
-$("showMode").addEventListener("change", () => localStorage.setItem("showMode", $("showMode").value));
-
-function buildChannelList() {
-  const groups = [{ title: "Gauge", items: DERIVED.map(d => ({ key: d.key, name: d.name })) }];
-  let last = -1;
-  H.forEach(c => {
-    if (c.id !== last) { groups.push({ id: c.id, items: [] }); last = c.id; }
-    groups[groups.length - 1].items.push({ key: c.key, name: c.name });
-  });
-  // Name each CAN frame by what's in it, with its ID after in small text
-  groups.forEach(g => { if (g.id === undefined) return;
-    const names = g.items.map(i => i.name);
-    g.title = names.slice(0, 3).join(", ") + (names.length > 3 ? ` and ${names.length - 3} more` : "") +
-      `<span class="sm">CAN ID 0x${g.id.toString(16).toUpperCase()}</span>`; });
-  $("channels").innerHTML = groups.map(g => `<div class="grp" data-grp>${g.title}</div>` + g.items.map(i =>
-    `<div class="row stale" data-k="${i.key}" data-name="${i.name.toLowerCase()}">
-      <button class="pin" type="button" aria-pressed="false" aria-label="Pin ${i.name}" data-pin="${i.key}">☆</button>
-      <span>${i.name}</span><span class="v">--</span></div>`).join("")).join("");
-  $("channels").querySelectorAll(".row").forEach(r => rowEls[r.dataset.k] = r);
-  $("channels").querySelectorAll("[data-pin]").forEach(b => b.onclick = () => togglePin(b.dataset.pin));
-  syncPinButtons();
-}
-
-function syncPinButtons() {
-  document.querySelectorAll("[data-pin]").forEach(b => {
-    const on = pins.includes(b.dataset.pin);
-    b.setAttribute("aria-pressed", on); b.textContent = on ? "★" : "☆";
-  });
-}
-
-function refreshLive() {
-  // Pinned tiles
-  document.querySelectorAll("#pinned .tile").forEach(t => {
-    const r = channelValue(t.dataset.k);
-    t.querySelector(".v").textContent = r ? r[0] : "--";
-    t.querySelector(".u").textContent = r ? r[1] : "";
-  });
-  // Channel list
-  const q = $("search").value.trim().toLowerCase(), mode = $("showMode").value;
-  const now = performance.now();
-  let hiddenUnused = 0;
-  for (const k in rowEls) {
-    const row = rowEls[k], r = channelValue(k);
-    // A channel counts as "in use" once its raw value has been anything other than zero / off.
-    // Haltech sends every channel whether it's set up or not; unused ones stay at zero.
-    const c = H.find(x => x.key === k), f = c && frames[c.id];
-    if (c && f && now - f.t < 2000 && !usedKeys.has(k) && haltechRaw(f.data, c.from, c.to, c.sg) !== 0) { usedKeys.add(k); usedDirty = true; }
-    const unused = c && !usedKeys.has(k);
-    row.querySelector(".v").textContent = r ? `${r[0]} ${r[1]}`.trim() : "--";
-    row.classList.toggle("stale", !r);
-    const hideForMode = mode === "used" ? (!r || unused) : mode === "data" ? !r : false;
-    if (mode === "used" && r && unused) hiddenUnused++;
-    row.hidden = (q && !row.dataset.name.includes(q)) || hideForMode;
-  }
-  if (usedDirty && now - usedSaved > 5000) { usedSaved = now; usedDirty = false; localStorage.setItem("usedKeys", JSON.stringify([...usedKeys])); }
-  $("usedNote").textContent = mode === "used" ? (hiddenUnused ? `Hiding ${hiddenUnused} channels that have only ever read zero or off. Anything that changes shows up automatically.` : "") : "";
-  // Status chips
-  const chips = [];
-  chips.push(`<span class="chip">${connected ? "Connected" : "Not connected"}</span>`);
-  const sp = channelValue("d_speed"), gr = channelValue("d_gear");
-  if (sp) chips.push(`<span class="chip">${sp[0]} ${sp[1]}</span>`);
-  if (gr) chips.push(`<span class="chip">Gear ${gr[0]}</span>`);
-  if (gaugeStatus.log & 2) chips.push(`<span class="chip alarm">REC</span>`);
-  if (gaugeStatus.sim) chips.push(`<span class="chip alarm">SIMULATOR (fake data)</span>`);
-  if (gaugeStatus.warn) chips.push(`<span class="chip alarm">WARNING</span>`);
-  $("simBtn").textContent = gaugeStatus.sim ? "Stop simulator" : "Start simulator";
-  // The Gauge tab always says when its numbers are not from the car
-  const src = !connected && Demo.running ? "DEMO DATA: made up, not from the car" : connected && gaugeStatus.sim ? "SIMULATOR: the gauge is sending fake data" : "";
-  $("srcBanner").hidden = !src; if (src) $("srcBanner").textContent = src;
-  $("statusChips").innerHTML = chips.join("");
-  refreshKeypad();
-}
 
 // ---------------- Keypad tab ----------------
 let keyLabels = JSON.parse(localStorage.getItem("keyLabels") || "null") ||
@@ -473,7 +352,7 @@ function buildKeypad() {
       timer = setTimeout(async () => {          // held 1 s: latch on / off
         long = true;
         const on = !((gaugeStatus.held >> (b - 1)) & 1);
-        try { await cmd({ cmd: "hold", btn: b, on: on ? 1 : 0 }); } catch (e) { alert(e.message); }
+        try { await cmd({ cmd: "hold", btn: b, on: on ? 1 : 0 }); } catch (e) { say(e.message); }
       }, 1000);
     };
     const cancel = () => { clearTimeout(timer); timer = null; };
@@ -487,8 +366,8 @@ function buildKeypad() {
       if (!timer) return;
       cancel();
       if (long) return;
-      if ((gaugeStatus.held >> (b - 1)) & 1) { await cmd({ cmd: "hold", btn: b, on: 0 }).catch(e => alert(e.message)); return; }
-      try { await cmd({ cmd: "key", btn: b }); } catch (e) { alert(e.message); }
+      if ((gaugeStatus.held >> (b - 1)) & 1) { await cmd({ cmd: "hold", btn: b, on: 0 }).catch(e => say(e.message)); return; }
+      try { await cmd({ cmd: "key", btn: b }); } catch (e) { say(e.message); }
     };
   });
 }
@@ -500,196 +379,186 @@ function refreshKeypad() {
 }
 
 // ---------------- Settings tab ----------------
+// Every change is sent to the gauge straight away and read back, so what is on screen is what the gauge has.
 const PAGES = ["Boost", "Oil", "AFR", "RPM and speed", "Coolant", "Fuel pressure", "Intake air temp", "Monitor", "CAN keypad", "Alerts", "Lap timer", "Face"];
+const HIDDEN_PAGES = [10, 11];                    // still in the gauge firmware but not part of this version: always switched off
+const KEYPAD_PAGE = 8;
+const SHIFT_COLOURS = [["Amber", "#FFB000"], ["Red", "#FF3B1F"], ["BPD pink", "#ED008C"], ["Blue", "#2EC4FF"], ["Green", "#7CFF4F"], ["White", "#FFFFFF"]];
 const pTo = (k, u) => u == 0 ? k : u == 1 ? k / 100 : k / 6.894757, pFrom = (v, u) => u == 0 ? v : u == 1 ? v * 100 : v * 6.894757;
 const tTo = (c, u) => u == 1 ? c * 9 / 5 + 32 : c, tFrom = (v, u) => u == 1 ? (v - 32) * 5 / 9 : v;
+// f: setting, label, kind (p pressure, t temperature, l lambda, v one decimal, r whole number)
 const WARN = [
+  { key: "w_clt", title: "Water hot", f: [["w_clt", "Above", "t"]] },
   { key: "w_op", title: "Low oil pressure", f: [["w_op", "Below", "p"], ["w_op_rpm", "Only above (rpm)", "r"]] },
-  { key: "w_clt", title: "Coolant hot", f: [["w_clt", "Above", "t"]] },
-  { key: "w_lean", title: "Lean on boost", f: [["w_lean", "Leaner than (lambda)", "l"], ["w_lean_bst", "Only above boost", "p"]] },
-  { key: "w_bst", title: "Overboost", f: [["w_bst", "Above", "p"]] },
   { key: "w_ot", title: "Oil hot", f: [["w_ot", "Above", "t"]] },
+  { key: "w_bst", title: "Overboost", f: [["w_bst", "Above", "p"]] },
+  { key: "w_lean", title: "Lean on boost", f: [["w_lean", "Leaner than (lambda)", "l"], ["w_lean_bst", "Only above boost", "p"]] },
   { key: "w_shift", title: "Shift light and redline", f: [["w_shift", "At (rpm)", "r"]] },
+  { key: "w_fd", title: "Low fuel pressure (fuel minus boost)", f: [["w_fd", "Below", "p"]] },
   { key: "w_cp", title: "Coolant pressure high", f: [["w_cp", "Above", "p"]] },
-  { key: "w_fd", title: "Fuel pressure low (fuel minus boost)", f: [["w_fd", "Below", "p"]] },
   { key: "w_iat", title: "Intake air hot", f: [["w_iat", "Above", "t"]] },
-  { key: "w_bat", title: "Battery low (engine running)", f: [["w_bat", "Below (V)", "v"]] },
-  { key: "w_duty", title: "Injector duty high", f: [["w_duty", "Above (%)", "r"]] }];
-const uLbl = k => k == "p" ? PU[S.pu] : k == "t" ? TU[S.tu] : "";
-const shown = (v, k) => k == "p" ? pTo(v, S.pu).toFixed(S.pu == 1 ? 2 : S.pu == 2 ? 1 : 0) : k == "t" ? tTo(v, S.tu).toFixed(0) : k == "l" ? (+v).toFixed(2) : k == "v" ? (+v).toFixed(1) : Math.round(v);
-// Pressures are stored by the gauge to one decimal place, so round here or the app and gauge disagree by rounding alone
-const metric = (v, k) => { v = parseFloat(v); if (k == "p") return Math.round(pFrom(v, S.pu) * 10) / 10; return k == "t" ? tFrom(v, S.tu) : v; };
+  { key: "w_bat", title: "Battery low", f: [["w_bat", "Below (V)", "v"]] },
+  { key: "w_duty", title: "Injector duty high", f: [["w_duty", "Above (%)", "v"]] }];
+const uLbl = (k, s = S) => k == "p" ? PU[s.pu] : k == "t" ? TU[s.tu] : "";
+const shown = (v, k, s = S) => k == "p" ? pTo(v, s.pu).toFixed(s.pu == 1 ? 2 : s.pu == 2 ? 1 : 0) : k == "t" ? tTo(v, s.tu).toFixed(0) : k == "l" ? (+v).toFixed(2) : k == "v" ? String(+(+v).toFixed(1)) : String(+(+v).toFixed(3));
+// Typed text to the gauge's own units, rounded to what the gauge stores. null = not a usable number.
+function metric(text, k, s = S) {
+  const t = String(text).trim().replace(",", ".");
+  if (!/^-?\d*\.?\d+$|^-?\d+\.$/.test(t)) return null;
+  const v = parseFloat(t);
+  if (!isFinite(v) || (v < 0 && k != "t")) return null;
+  if (k == "p") return Math.round(pFrom(v, s.pu) * 10) / 10;
+  if (k == "t") return Math.round(tFrom(v, s.tu) * 10) / 10;
+  return k == "r" ? Math.round(v) : k == "v" ? Math.round(v * 10) / 10 : Math.round(v * 1000) / 1000;
+}
 const fld = (id, label, attrs = "") => `<div><label for="${id}">${label}</label><input id="${id}" inputmode="decimal" ${attrs}></div>`;
 const sel = (id, label, opts) => `<div><label for="${id}">${label}</label><select id="${id}">${opts.map((o, i) => `<option value="${Array.isArray(o) ? o[0] : i}">${Array.isArray(o) ? o[1] : o}</option>`).join("")}</select></div>`;
+const note = t => { $("msg").textContent = t; };
 
-async function loadSettings(adopt) {
-  const r = await cmd({ cmd: "get" });
-  if (r.ok) {
-    S = r.settings;
-    await Prof.onConnect(gaugeInfo, S, !!adopt);        // compares with this device's saved copy; asks only when they differ
-    rebuildNav(); renderSettings(); buildFaces(); Prof.renderBar(); Prof.renderDevice();
+// Send settings, then read them back. The gauge can lose a change if two arrive close together, so they go one at a time
+// and are sent once more if they did not stick. Returns the gauge's full settings.
+const sameValue = (a, b, k) => Array.isArray(a) ? Array.isArray(b) && a.every((x, i) => b[i] === undefined || x === b[i]) : Math.abs(a - b) <= (k === "w_lean" ? 0.0011 : 0.011);
+async function pushSettings(fields) {
+  let wrong = [];
+  for (const wait of [250, 700]) {
+    const r = await cmd({ cmd: "set", ...fields });
+    if (!r.ok) throw new Error(r.err || "the gauge refused");
+    await pause(wait);
+    const g = await cmd({ cmd: "get" });
+    if (!g.ok) throw new Error(g.err || "could not check it");
+    wrong = Object.keys(fields).filter(k => g.settings[k] !== undefined && !sameValue(fields[k], g.settings[k], k));
+    if (!wrong.length) return g.settings;
   }
-  await Logs.refresh().catch(() => {});
-  if ($("logSettings")) Logs.renderSettings($("logSettings"));
-  if ($("gpsBox")) Track.render($("gpsBox"));
+  throw new Error("the gauge kept its own value");
 }
 
-// Turn each heading into a drop-down section; everything up to the next heading (or an
-// always-visible ".keep" block such as the save buttons) folds away. Open/closed is remembered.
-function collapseSections(box) {
-  const open = JSON.parse(localStorage.getItem("secOpen") || "{}");
-  [...box.querySelectorAll(":scope > h2")].forEach(h => {
-    const d = document.createElement("details"), sm = document.createElement("summary"), body = document.createElement("div");
-    const key = h.textContent;
-    d.className = "sec"; sm.innerHTML = `<span>${h.textContent}</span><span class="pm" aria-hidden="true"></span>`; body.className = "secbody";
-    d.open = !!open[key];
-    let n = h.nextElementSibling;
-    while (n && n.tagName !== "H2" && !n.classList.contains("keep")) { const next = n.nextElementSibling; body.appendChild(n); n = next; }
-    h.replaceWith(d); d.append(sm, body);
-    d.addEventListener("toggle", () => { open[key] = d.open; localStorage.setItem("secOpen", JSON.stringify(open)); if (d.open) Track.redraw(); });
-  });
+let saveQueue = {}, saveTimer = 0;
+function save(fields) {
+  Object.assign(S, fields); Object.assign(saveQueue, fields);
+  note("Saving…");
+  clearTimeout(saveTimer); saveTimer = setTimeout(flushSave, 300);
+}
+let saveRun = null;
+function flushSave() {                            // also waited for before switching car, so a change never lands on the wrong car
+  clearTimeout(saveTimer);
+  return saveRun || (saveRun = sendQueue().finally(() => { saveRun = null; }));
+}
+async function sendQueue() {
+  if (!Object.keys(saveQueue).length) return;
+  try {
+    while (Object.keys(saveQueue).length) {
+      const f = saveQueue; saveQueue = {};
+      const got = await pushSettings(f);
+      S = Object.assign(got, saveQueue); Cars.store(got);
+    }
+    note("Saved to the gauge.");
+  } catch (e) {
+    saveQueue = {};
+    await rereadSettings();
+    note("Not saved: " + e.message + ".");
+  }
+}
+async function rereadSettings() {                 // put the screen back to what the gauge really has
+  if (!connected) return;
+  try { const g = await cmd({ cmd: "get" }); if (g.ok) { S = g.settings; Cars.store(S); settingsChanged(); } } catch {}
+}
+// Something changed that other parts of the app depend on: tabs, pages, units
+function settingsChanged() { renderSettings(); buildFaces(); showLink(); }
+
+async function loadSettings() {
+  const link = linkNo;
+  const r = await cmd({ cmd: "get" });
+  if (!r.ok) throw new Error(r.err || "no settings");
+  S = r.settings;
+  await Cars.onConnect(gaugeInfo, S);
+  if (link !== linkNo) return;
+  settingsOk = hadLink = true;
+  settingsChanged();
+  tidyGauge();
+}
+// GPS, lap timer and face are not in this version: switch them off on the gauge too
+function tidyGauge() {
+  const fix = {};
+  if (HIDDEN_PAGES.some(p => S.on[p])) fix.on = S.on.map((v, p) => HIDDEN_PAGES.includes(p) ? 0 : v);
+  if (S.spdSrc === 3) fix.spdSrc = 0;
+  if (Object.keys(fix).length) save(fix);
 }
 
-const SHIFT_COLOURS = [["Amber", "#FFB000"], ["Red", "#FF3B1F"], ["BPD pink", "#ED008C"], ["Blue", "#2EC4FF"], ["Green", "#7CFF4F"], ["White", "#FFFFFF"]];
-
+const openSecs = new Set();                       // sections stay open when the page is redrawn
 function renderSettings() {
-  S.lam = 1;                                     // lambda only: no AFR / stoich setting
-  const tyre = (p, title) => `<div class="card"><p>${title}</p><div class="grid3">${fld(p + "w", "Width")}${fld(p + "a", "Profile")}${fld(p + "r", "Rim (in)")}</div></div>`;
-  $("settingsBody").innerHTML = `
-  <div class="card"><label class="ck2"><input type="checkbox" id="gpsFitted" ${Prof.fitted().gps ? "checked" : ""}> GPS module fitted (lap timer)</label>
-    <div class="lead" style="margin:6px 0 0">Turns the lap timer tab and the lap timer gauge page on or off together. Switch it off if this car has no GPS module. Ticking or unticking it updates your saved profile straight away, and the gauge too when it is connected.</div></div>
-  <h2>Pages the gauge shows</h2><p class="lead">Tick the pages that appear on the gauge, and use the arrows to set their order. Swiping the gauge moves through them in this order. The ticked pages are also the choices in the Edit drop-down on the Gauge tab. Turn on oil, fuel pressure, AFR or any other page your car has sensors for. A page with no sensor fitted shows zero.</p><div class="list" id="pagesBox"></div>
-  <div class="card"><label class="ck2"><input type="checkbox" id="showGear" ${localStorage.getItem("showGear") === "1" ? "checked" : ""} onchange="localStorage.setItem('showGear', this.checked ? '1' : '0'); document.getElementById('gearAdv').hidden = !this.checked"> Show gearing and tyre settings</label>
-    <div class="lead" style="margin:6px 0 0">Only needed if your gears or tyres differ from what the ECU expects. The gauge works without them.</div></div>
-  <div id="gearAdv" ${localStorage.getItem("showGear") === "1" ? "" : "hidden"}>
-  <h2>Gearing and tyres</h2><p class="lead">Used to work out the gear (from RPM and speed) and to correct the speed when your tyres differ from what the ECU was calibrated for. Not sure? Set Gear display to "Use ECU gear" and leave the rest.</p>
-  <div class="grid" style="margin-bottom:10px">${sel("numGears", "Gears", [[4, 4], [5, 5], [6, 6]])}${fld("fd", "Final drive")}</div>
-  <div class="grid3" id="gearBox" style="margin-bottom:10px"></div>
-  ${tyre("r", "Rear tyres (fitted now)")}${tyre("f", "Front tyres")}${tyre("c", "Tyres the ECU speed is calibrated for")}
-  ${sel("spdSrc", "ECU speed comes from", ["Use ECU speed as is", "Gearbox or rear wheels", "Front wheels", "Gauge GPS"])}
-  <div style="height:10px"></div>${sel("gearSrc", "Gear display", ["Work out from RPM", "Use ECU gear", "Off"])}
-  </div>
-  <h2>Screen</h2><p class="lead">Brightness, the tach dial's top RPM, how long each warning shows when several are active, warning popups over the Face page, and the shift light ring and colour.</p>
-  <div class="grid">${fld("bright", "Brightness (%)")}${sel("tachmax", "Tach dial max", [[7000, 7000], [8000, 8000], [9000, 9000], [10000, 10000]])}
-   ${sel("acycle", "Warning swap time", [[1000, "1 s"], [1500, "1.5 s"], [2000, "2 s"], [3000, "3 s"], [4000, "4 s"], [5000, "5 s"]])}</div>
-  <div class="list" style="margin-top:12px">
-   <div class="lrow"><label class="ck2"><input type="checkbox" id="face_popup"> Show warning popups over the Face page</label></div>
-   <div class="lrow"><label class="ck2"><input type="checkbox" id="shift_show"> Flash the shift light ring</label></div>
-   <div class="lrow"><label class="ck2"><input type="checkbox" id="dbg_fps"> Show frame rate on the gauge (debug, switches off at power-off)</label></div>
-   <div class="lrow"><span>Shift light colour</span><span style="display:flex;gap:8px;align-items:center">
-     <select id="shift_pre" style="width:auto;min-height:36px">${SHIFT_COLOURS.map(c => `<option value="${c[1]}">${c[0]}</option>`).join("")}<option value="custom">Custom</option></select>
-     <input type="color" id="shift_rgb" style="width:46px;min-height:36px;padding:2px"></span></div>
-  </div>
-  <h2>Units</h2><p class="lead">How pressure, temperature and speed are shown. Air-fuel mixture is always shown as lambda (1.00 is the ideal mix; lower is richer, higher is leaner), so there is no stoich setting to get wrong.</p>
-  <div class="grid">${sel("pu", "Pressure", PU)}${sel("tu", "Temperature", TU)}${sel("su", "Speed", SU)}</div>
-  <h2>Warnings</h2><p class="lead">Each warning can be switched on or off and has its own limit. Oil, fuel and coolant pressure warnings only make sense if that sensor is fitted. The shift light sets the RPM where the ring flashes.</p><div id="warnBox"></div>
-  <div class="keep"><p class="lead"><b>Save to gauge</b> sends these settings to the gauge (or keeps them on this device if it isn't connected). <b>Reload from gauge</b> throws away unsaved edits and shows what the gauge has now.</p><div class="actions"><button class="btn pink" id="saveBtn" type="button">Save to gauge</button><button class="btn ghost" id="reloadBtn" type="button">Reload from gauge</button></div></div>
-`;
-  // Face popup and shift light (older gauge firmware doesn't send these, so default them)
-  $("face_popup").checked = S.face_popup === undefined ? true : !!S.face_popup;
-  $("shift_show").checked = S.shift_show === undefined ? true : !!S.shift_show;
-  $("face_popup").onchange = e => { S.face_popup = e.target.checked ? 1 : 0; sendTick({ face_popup: S.face_popup }); };
-  $("shift_show").onchange = e => { S.shift_show = e.target.checked ? 1 : 0; sendTick({ shift_show: S.shift_show }); };
-  $("dbg_fps").onchange = () => cmd({ cmd: "fps", on: $("dbg_fps").checked ? 1 : 0 }).catch(() => { $("dbg_fps").checked = false; });
+  if (!S) return;
+  const sec = (id, title, html) => `<details class="sec" data-sec="${id}" ${openSecs.has(id) ? "open" : ""}><summary><span>${title}</span><span class="pm" aria-hidden="true"></span></summary><div class="secbody">${html}</div></details>`;
+  const tick = (id, label, on) => `<label class="ck2 big"><input type="checkbox" id="${id}" ${on ? "checked" : ""}> ${label}</label>`;
+  const num = (k, label, t) => fld(k, label, `data-num="${t}" value="${shown(S[k], t)}"`);
+  const tyre = (p, title) => `<p>${title}</p><div class="grid3">${num(p + "w", "Width", "r")}${num(p + "a", "Profile", "r")}${num(p + "r", "Rim (in)", "r")}</div>`;
   const hex = "#" + ((S.shift_rgb === undefined ? 0xFFB000 : S.shift_rgb) >>> 0).toString(16).padStart(6, "0").toUpperCase();
-  $("shift_rgb").value = hex;
-  $("shift_pre").value = SHIFT_COLOURS.some(c => c[1] === hex) ? hex : "custom";
-  $("shift_pre").onchange = () => { if ($("shift_pre").value !== "custom") $("shift_rgb").value = $("shift_pre").value; };
-  $("shift_rgb").oninput = () => { const v = $("shift_rgb").value.toUpperCase(); $("shift_pre").value = SHIFT_COLOURS.some(c => c[1] === v) ? v : "custom"; };
-  collapseSections($("settingsBody"));
+  const colours = SHIFT_COLOURS.some(c => c[1] === hex) ? SHIFT_COLOURS : [...SHIFT_COLOURS, ["Custom", hex]];
+  $("settingsBody").innerHTML =
+    sec("cars", "My cars", `<div id="carBox"></div>`) +
+    sec("pages", "Pages", `<p>Choose what the gauge shows and in what order. Turning off CAN keypad also hides its tab.</p><div id="pagesBox"></div>`) +
+    sec("warn", "Warnings", WARN.map(w => `<div class="warnRow">${tick(w.key + "_on", w.title, S[w.key + "_on"])}${S[w.key + "_on"] ? `<div class="grid">${w.f.map(([k, l, t]) => num(k, `${l} ${uLbl(t)}`, t)).join("")}</div>` : ""}</div>`).join("")) +
+    sec("disp", "Display", `<div class="grid">${sel("pu", "Pressure", PU)}${sel("tu", "Temperature", TU)}${sel("su", "Speed", SU)}${num("bright", "Gauge brightness (%)", "r")}
+        ${sel("tachmax", "Rev counter goes to", [7000, 8000, 9000, 10000].map(v => [v, v]))}${sel("acycle", "Each warning shows for", [[1000, "1 s"], [1500, "1.5 s"], [2000, "2 s"], [3000, "3 s"], [4000, "4 s"], [5000, "5 s"]])}</div>
+      ${tick("shift_show", "Flash the shift light", S.shift_show === undefined || S.shift_show)}
+      <div class="grid">${sel("shift_rgb", "Shift light colour", colours.map(c => [parseInt(c[1].slice(1), 16), c[0]]))}${sel("faceStyle", "Look on this phone", [["dot", "Dot matrix"], ["clear", "Clear"]])}</div>`) +
+    sec("adv", "Advanced", `
+      <details class="sub" data-sec="gear" ${openSecs.has("gear") ? "open" : ""}><summary>Gearing and tyres</summary><p>Only needed if the speed or gear shown is wrong.</p>
+        <div class="grid">${sel("gearSrc", "Gear comes from", ["Worked out from RPM", "The ECU", "Off"])}${sel("spdSrc", "ECU speed comes from", ["Use it as it is", "Gearbox or rear wheels", "Front wheels"])}
+        ${sel("numGears", "Gears", [4, 5, 6].map(v => [v, v]))}${num("fd", "Final drive", "l3")}</div>
+        <div class="grid3">${Array.from({ length: S.numGears }, (_, i) => num("g" + (i + 1), "Gear " + (i + 1), "l3")).join("")}</div>
+        ${tyre("r", "Rear tyres")}${tyre("f", "Front tyres")}${tyre("c", "Tyres the ECU expects")}</details>
+      <p>The simulator sends made-up engine data, to test without the car.</p>
+      <div class="actions"><button class="btn ghost" id="simBtn" type="button">Start simulator</button><button class="btn ghost" id="fpsBtn" type="button">Show frame rate</button></div>
+      <div class="actions"><button class="btn ghost red" id="defaultsBtn" type="button">Reset gauge settings</button></div>
+      <p class="sm">${gaugeInfo ? `Firmware ${String(gaugeInfo.fw).replace(/[<&]/g, "")}` : ""}</p>`);
 
-  ["fd", "rw", "ra", "rr", "fw", "fa", "fr", "cw", "ca", "cr", "spdSrc", "gearSrc", "pu", "tu", "su", "bright", "tachmax", "numGears", "acycle"]
-    .forEach(k => { if (S[k] !== undefined) $(k).value = S[k]; });
-  const gears = () => { $("gearBox").innerHTML = Array.from({ length: +$("numGears").value }, (_, i) => fld("g" + (i + 1), "Gear " + (i + 1))).join("");
-    for (let i = 1; i <= +$("numGears").value; i++) $("g" + i).value = S["g" + i]; };
-  gears();
-  $("numGears").onchange = () => { readForm(); gears(); };
-  ["pu", "tu"].forEach(k => $(k).onchange = () => { readWarns(); S[k] = +$(k).value; renderWarns(); });
-  $("gpsFitted").onchange = e => {
-    Prof.setFeature("gps", e.target.checked);
-    sendTick({ on: S.on });
-    // GPS only starts after a restart: offer it rather than do it
-    if (connected && confirm("GPS changes take effect after the gauge restarts. Restart it now?")) cmd({ cmd: "restart" }).catch(() => {});
+  const box = $("settingsBody");
+  box.querySelectorAll("[data-sec]").forEach(d => d.ontoggle = () => { d.open ? openSecs.add(d.dataset.sec) : openSecs.delete(d.dataset.sec); });
+  Cars.render($("carBox")); renderPages();
+  // Numbers: saved when you leave the box. Anything that is not a number puts the old value back.
+  box.querySelectorAll("[data-num]").forEach(i => i.onchange = () => {
+    const k = i.id, v = metric(i.value, i.dataset.num);
+    if (v === null || (k === "bright" && (v < 10 || v > 100)) || (/^[rfc][ar]$/.test(k) && v > 255) || v > 65000) { i.value = shown(S[k], i.dataset.num); note(k === "bright" ? "Not saved: brightness is 10 to 100." : "Not saved: that is not a usable number."); return; }
+    i.value = shown(v, i.dataset.num); save({ [k]: v });
+  });
+  ["pu", "tu", "su", "tachmax", "acycle", "gearSrc", "spdSrc", "numGears", "shift_rgb"].forEach(k => {
+    if (S[k] !== undefined) $(k).value = S[k];
+    $(k).onchange = () => { save({ [k]: +$(k).value }); if (["pu", "tu", "su", "numGears"].includes(k)) settingsChanged(); };
+  });
+  WARN.forEach(w => $(w.key + "_on").onchange = e => { save({ [w.key + "_on"]: e.target.checked ? 1 : 0 }); renderSettings(); });
+  $("shift_show").onchange = e => save({ shift_show: e.target.checked ? 1 : 0 });
+  $("faceStyle").value = localStorage.getItem("faceStyle") || "dot";
+  $("faceStyle").onchange = () => { localStorage.setItem("faceStyle", $("faceStyle").value); tileEls.forEach(t => t.sig = ""); };
+  $("simBtn").onclick = () => cmd({ cmd: "sim", on: gaugeStatus.sim ? 0 : 1 }).then(r => { if (!r.ok) note(r.err); }, e => note(e.message));
+  $("fpsBtn").onclick = () => { const on = $("fpsBtn").dataset.on !== "1"; cmd({ cmd: "fps", on: on ? 1 : 0 }).then(() => { $("fpsBtn").dataset.on = on ? "1" : ""; $("fpsBtn").textContent = on ? "Hide frame rate" : "Show frame rate"; }, e => note(e.message)); };
+  $("defaultsBtn").onclick = async () => {
+    if (!confirm("Reset every setting on the gauge for this car?")) return;
+    try { await flushSave(); const r = await cmd({ cmd: "defaults" }); if (!r.ok) throw new Error(r.err); await pause(1000); await rereadSettings(); tidyGauge(); note("The gauge is back to its defaults."); } catch (e) { note("Not reset: " + e.message + "."); }
   };
-  renderPages(); renderWarns();
-  WARN.forEach(w => $(w.key + "_on").onchange = e => { S[w.key + "_on"] = e.target.checked ? 1 : 0; sendTick({ [w.key + "_on"]: S[w.key + "_on"] }); });
-  $("saveBtn").onclick = saveSettings;
-  $("reloadBtn").disabled = !connected;
-  $("reloadBtn").onclick = () => loadSettings(true).catch(e => $("msg").textContent = e.message);
 }
 
 function renderPages() {
-  if (S.order.length < PAGES.length) {               // older gauge firmware: only its own pages
-    S.order = S.order.filter(p => p < PAGES.length);
-  }
-  $("pagesBox").innerHTML = S.order.map((p, i) => `<div class="pg"><input type="checkbox" aria-label="Show ${PAGES[p]}" data-on="${p}" ${S.on[p] ? "checked" : ""} style="width:24px;height:24px;min-height:0">
-    <span>${PAGES[p]}</span><button class="mv" type="button" data-up="${i}" ${i == 0 ? "disabled" : ""} aria-label="Move ${PAGES[p]} earlier">↑</button>
-    <button class="mv" type="button" data-dn="${i}" ${i == S.order.length - 1 ? "disabled" : ""} aria-label="Move ${PAGES[p]} later">↓</button></div>`).join("");
-  $("pagesBox").querySelectorAll("[data-on]").forEach(c => c.onchange = () => { S.on[c.dataset.on] = c.checked ? 1 : 0; sendTick({ on: S.on }); });
-  $("pagesBox").querySelectorAll("[data-up]").forEach(b => b.onclick = () => { const i = +b.dataset.up; [S.order[i - 1], S.order[i]] = [S.order[i], S.order[i - 1]]; renderPages(); });
-  $("pagesBox").querySelectorAll("[data-dn]").forEach(b => b.onclick = () => { const i = +b.dataset.dn; [S.order[i + 1], S.order[i]] = [S.order[i], S.order[i + 1]]; renderPages(); });
+  const vis = S.order.filter(p => p < PAGES.length && !HIDDEN_PAGES.includes(p)), hid = S.order.filter(p => !vis.includes(p));
+  $("pagesBox").innerHTML = vis.map((p, i) => `<div class="pg"><input type="checkbox" id="pgOn${p}" data-on="${p}" ${S.on[p] ? "checked" : ""}>
+    <label for="pgOn${p}">${PAGES[p]}</label><button class="mv" type="button" data-mv="${i},-1" ${i == 0 ? "disabled" : ""} aria-label="Move ${PAGES[p]} earlier">↑</button>
+    <button class="mv" type="button" data-mv="${i},1" ${i == vis.length - 1 ? "disabled" : ""} aria-label="Move ${PAGES[p]} later">↓</button></div>`).join("");
+  $("pagesBox").querySelectorAll("[data-on]").forEach(c => c.onchange = () => {
+    const p = +c.dataset.on, on = S.on.map((v, k) => HIDDEN_PAGES.includes(k) ? 0 : v); on[p] = c.checked ? 1 : 0;
+    if (!on.some(v => v)) { c.checked = true; note("The gauge needs at least one page."); return; }
+    save({ on });
+    if (c.checked && p !== KEYPAD_PAGE && !screens.some(s => s.includes(p))) addToScreens(p);
+    buildFaces(); showLink();
+  });
+  $("pagesBox").querySelectorAll("[data-mv]").forEach(b => b.onclick = () => { const [i, d] = b.dataset.mv.split(",").map(Number); [vis[i], vis[i + d]] = [vis[i + d], vis[i]]; save({ order: [...vis, ...hid] }); renderPages(); });
 }
-
-// Tick boxes are sent to the gauge as soon as they change, while it is connected. Numbers still wait for Save.
-// Only the changed setting is sent; the gauge keeps every setting it was not sent.
-async function sendTick(fields) {
-  if (!connected || !S) return;
-  try {
-    const r = await cmd({ cmd: "set", ...fields });
-    $("msg").textContent = r.ok ? "Sent to the gauge." : "Not sent: " + r.err;
-  } catch (e) { $("msg").textContent = "Not sent: " + e.message; }
-}
-function renderWarns() {
-  $("warnBox").innerHTML = WARN.map(w => `<div class="card"><div class="chk" style="margin-bottom:8px"><input type="checkbox" id="${w.key}_on" ${S[w.key + "_on"] ? "checked" : ""}>
-    <label for="${w.key}_on" style="margin:0;color:var(--ink);font-size:1rem">${w.title}</label></div>
-    <div class="grid">${w.f.map(([k, l, t]) => `<div><label for="${k}">${l} ${uLbl(t)}</label><input id="${k}" inputmode="decimal" value="${shown(S[k], t)}"></div>`).join("")}</div></div>`).join("");
-}
-function readWarns() { WARN.forEach(w => { S[w.key + "_on"] = $(w.key + "_on").checked ? 1 : 0; w.f.forEach(([k, , t]) => { if ($(k).value !== "") S[k] = metric($(k).value, t); }); }); }
-
-function readForm() {
-  ["fd", "rw", "ra", "rr", "fw", "fa", "fr", "cw", "ca", "cr", "bright"].forEach(k => S[k] = parseFloat($(k).value));
-  ["numGears", "spdSrc", "gearSrc", "tachmax", "acycle"].forEach(k => S[k] = +$(k).value);
-  for (let i = 1; i <= 6; i++) if ($("g" + i)) S["g" + i] = parseFloat($("g" + i).value);
-  S.face_popup = $("face_popup").checked ? 1 : 0;
-  S.shift_show = $("shift_show").checked ? 1 : 0;
-  S.shift_rgb = parseInt($("shift_rgb").value.slice(1), 16);
-  readWarns();
-}
-
-async function saveSettings() {
-  readForm();
-  S.pu = +$("pu").value; S.tu = +$("tu").value; S.su = +$("su").value;
-  if (!connected) {                              // away from the gauge: keep it on this device, ask to send next time
-    Prof.saveLocal(); Prof.renderBar();
-    $("msg").textContent = "Saved on this device. It will ask to send these to the gauge next time you connect.";
-    return;
-  }
-  $("msg").textContent = "Saving…";
-  try {
-    const r = await cmd({ cmd: "set", ...S });
-    if (r.ok) Prof.snapshot();
-    $("msg").textContent = r.ok ? "Saved. The gauge has updated." : "Not saved: " + r.err;
-    Prof.renderBar();
-  } catch (e) { $("msg").textContent = "Not saved: " + e.message; }
-}
-
-// ---------------- Device tab ----------------
-$("simBtn").onclick = async () => {
-  try { const r = await cmd({ cmd: "sim", on: gaugeStatus.sim ? 0 : 1 }); if (!r.ok) alert(r.err); } catch (e) { alert(e.message); }
-};
-$("cmdSend").onclick = () => cmd($("cmdIn").value.trim()).catch(e => logConsole("!", e.message));
-$("forgetBtn").onclick = () => { if (connected) { userDisconnect = true; dev.gatt.disconnect(); } };
-$("defaultsBtn").onclick = async () => {
-  if (!confirm("Reset every gauge setting to its defaults?")) return;
-  try { const r = await cmd({ cmd: "defaults" }); if (r.ok) setTimeout(() => loadSettings(true), 1500); else alert(r.err); } catch (e) { alert(e.message); }
-};
 
 // ---------------- Gauge screen tab ----------------
 // A grid of gauge faces sized to the screen. Each device keeps its own layout, so a phone
 // and a laptop can show different numbers of gauges. The grid works out the column count
 // that makes the faces as big as possible, and stops adding once faces would get smaller
 // than MIN_FACE (still readable).
-const FACE_GAP = 12, MAX_FACE = 900, BAR_H = 56;   // BAR_H = edit bar height (50px) + its top margin (6px)
+const FACE_GAP = 12, MAX_FACE = 900;
+const barH = () => document.fullscreenElement === $("tab-gauge") ? 0 : 56;   // edit bar height (50px) + its top margin (6px); not there in full screen
 const MIN_FACE = 160;                                            // smallest face we allow (screen px); one more gauge than fit starts a new screen
 const SIMPLE_BELOW = 270;                                        // faces smaller than this drop the fine detail
 const minFace = () => MIN_FACE;
@@ -708,14 +577,22 @@ let tiles = screens[curScreen];
 const tileEls = [];
 
 const allowedPages = () => {
-  if (!S || !S.order) return PAGES.map((_, i) => i);
-  const list = S.order.filter(p => p < PAGES.length && S.on[p]);
+  if (!S || !S.order) return PAGES.map((_, i) => i).filter(p => !HIDDEN_PAGES.includes(p));
+  const list = S.order.filter(p => p < PAGES.length && S.on[p] && !HIDDEN_PAGES.includes(p));
   return list.length ? list : [0];
 };
 const saveTiles = () => {
   localStorage.setItem("gaugeScreens", JSON.stringify(screens));
   localStorage.setItem("gaugeScreenNo", String(curScreen));
+  Cars.saveScreens(screens);
 };
+// Each car remembers its own screens. A new car starts with one gauge per screen, in the gauge's own order.
+function loadScreens(list) {
+  if (Array.isArray(list) && list.length && list.every(s => Array.isArray(s) && s.length)) screens = JSON.parse(JSON.stringify(list));
+  else { const p = allowedPages().filter(x => x !== KEYPAD_PAGE); screens = (p.length ? p : allowedPages()).map(x => [x]); }
+  needSplit = false; curScreen = 0; tiles = screens[0]; saveTiles();
+}
+function addToScreens(p) { screens.push([p]); saveTiles(); }
 function goScreen(n) {
   curScreen = Math.max(0, Math.min(screens.length - 1, n));
   tiles = screens[curScreen];
@@ -740,7 +617,7 @@ function bestFit(n, sp) {
   let best = 0, cols = 1;
   for (let c = 1; c <= n; c++) {
     const r = Math.ceil(n / c);
-    const size = Math.min((sp.W - (c - 1) * FACE_GAP) / c, (sp.H - (r - 1) * FACE_GAP) / r - BAR_H);
+    const size = Math.min((sp.W - (c - 1) * FACE_GAP) / c, (sp.H - (r - 1) * FACE_GAP) / r - barH());
     if (size > best) { best = size; cols = c; }
   }
   return { size: Math.floor(Math.min(best, MAX_FACE)), cols };
@@ -786,7 +663,9 @@ if (window.ResizeObserver) new ResizeObserver(() => layoutFaces()).observe($("fa
 
 function buildFaces() {
   const allowed = allowedPages();
-  screens = screens.map(s => s.map(t => allowed.includes(t) ? t : allowed[0]));
+  screens = screens.map(s => s.filter(t => allowed.includes(t))).filter(s => s.length);     // a page that is switched off leaves the screens too
+  if (!screens.length) screens = [[allowed[0]]];
+  curScreen = Math.min(curScreen, screens.length - 1);
   tiles = screens[curScreen];
   $("faces").innerHTML = "";
   tileEls.length = 0;
@@ -915,35 +794,7 @@ function faceLoop(t) {
   requestAnimationFrame(faceLoop);
 }
 
-// ---------------- Warnings (top of the Live tab) ----------------
-const LOW_WARN = ["OIL P", "FUEL", "BATT"];      // for these, the worst value is the lowest
-let warnHist = JSON.parse(localStorage.getItem("warnHist") || "{}");
-
-function recordHistory(list) {
-  const now = Date.now();
-  list.forEach(w => {
-    const v = parseFloat(w.val), h = warnHist[w.name];
-    if (!h) { warnHist[w.name] = { unit: w.unit, worst: w.val, first: now, last: now, count: 1, active: true }; return; }
-    if (!h.active) { h.count++; h.active = true; }
-    h.last = now; h.unit = w.unit;
-    const worse = LOW_WARN.includes(w.name) ? v < parseFloat(h.worst) : v > parseFloat(h.worst);
-    if (!isNaN(v) && worse) h.worst = w.val;
-  });
-  for (const k in warnHist) if (!list.find(w => w.name === k)) warnHist[k].active = false;
-  localStorage.setItem("warnHist", JSON.stringify(warnHist));
-}
-
-function renderDiag() {
-  $("warnList").innerHTML = !connected ? `<div class="empty">Connect to the gauge to see warnings.</div>`
-    : diagWarns.length ? diagWarns.map(w => `<div class="wl"><span>${w.name}${w.ack ? " (dismissed)" : ""}</span><span class="v">${w.val} ${w.unit}</span></div>`).join("")
-    : `<div class="empty">No active warnings.</div>`;
-  const keys = Object.keys(warnHist).sort((a, b) => warnHist[b].last - warnHist[a].last);
-  const when = t => new Date(t).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-  $("histList").innerHTML = keys.length ? keys.map(k => { const h = warnHist[k];
-    return `<div class="wl"><span>${k}</span><span class="v">${h.worst} ${h.unit}</span><small>${h.count} time${h.count > 1 ? "s" : ""}, last ${when(h.last)}</small></div>`; }).join("")
-    : `<div class="empty">No warnings recorded.</div>`;
-}
-
+// ---------------- Warnings (Alerts page) ----------------
 let warnPollBusy = false, lastWarnMask = -1;
 async function pollWarns() {
   if (!connected || warnPollBusy) return;
@@ -953,82 +804,72 @@ async function pollWarns() {
     const r = await cmd({ cmd: "warns" });
     if (r.ok && Array.isArray(r.warns)) {
       diagWarns = r.warns.map(w => ({ ...w, unit: String(w.unit).replace("*", "°") }));
-      recordHistory(diagWarns);
       lastWarnMask = gaugeStatus.warn;
-      renderDiag();
     }
-  } catch { /* older firmware or busy: try again next time */ }
+  } catch { /* busy: try again next time */ }
   warnPollBusy = false;
 }
-$("ackBtn").onclick = () => cmd({ cmd: "ack" }).then(() => setTimeout(pollWarns, 300)).catch(e => alert(e.message));
-$("histClear").onclick = () => { if (confirm("Clear the warning history on this device?")) { warnHist = {}; localStorage.removeItem("warnHist"); renderDiag(); } };
 
-// ---------------- Tabs and start-up ----------------
-// The tab bar only shows what the car has (see Prof.fitted); a "+" button appears when something is hidden.
-const TABS = [{ id: "gauge", label: "Gauge" }, { id: "keypad", label: "CAN<br>keypad", opt: "keypad" }, { id: "lap", label: "Lap<br>timer", opt: "gps" },
-  { id: "logs", label: "Logs" }, { id: "live", label: "Live" }, { id: "settings", label: "Setup" }, { id: "device", label: "Device" }];
+// ---------------- Tabs ----------------
+// What is on screen follows the Bluetooth link:
+//   off  = not connected: the start screen with one Connect button (or the demo)
+//   lost = the link dropped and the app is reconnecting: Keypad and Settings stay in place but are greyed out
+//   on   = connected and the gauge's settings have arrived: everything this car uses
 let curTab = "gauge";
-function selectTab(id) {
-  curTab = id;
-  document.querySelectorAll("nav button[data-tab]").forEach(x => x.setAttribute("aria-selected", x.dataset.tab === id));
-  document.querySelectorAll("main section").forEach(s => s.hidden = s.id !== "tab-" + id);
-  gaugeTab = id === "gauge";
-  document.body.classList.toggle("gaugeMode", gaugeTab);
-  const wasLive = liveTab;
-  liveTab = id === "live";
-  if (liveTab !== wasLive) subscribe().catch(() => {});
-  if (id === "logs") Logs.refresh();
-  if (id === "lap") Track.redraw();
-  if (id === "settings") Prof.renderBar();
-  if (id === "device") Prof.renderDevice();
-  if (gaugeTab) setTimeout(layoutFaces, 0);
-  if (id === "live") renderDiag();
-}
-function rebuildNav() {
-  const f = Prof.fitted();
-  const vis = TABS.filter(t => !t.opt || f[t.opt]);
+const linkState = () => connected && settingsOk ? "on" : hadLink ? "lost" : "off";
+const keypadOn = () => !!(S && S.on && S.on[KEYPAD_PAGE]);
+
+function showLink() {
+  const st = linkState(), start = st === "off" && !Demo.running;
+  const tabs = [["gauge", "Gauges"], ...(st === "off" ? [] : [...(keypadOn() ? [["keypad", "Keypad"]] : []), ["settings", "Settings"]])];
+  if (!tabs.some(t => t[0] === curTab)) curTab = "gauge";
+  $("start").hidden = !start;
+  $("connectBtn").hidden = start;                 // the big button does the job there
+  const busy = $("connectBtn").classList.contains("connecting"), b = $("startBtn");
+  b.classList.toggle("connecting", busy);
+  b.textContent = connected ? "Loading" : busy ? "Connecting" : "Connect";
+  b.disabled = connected;
+  $("startTxt").textContent = connected ? "Reading the gauge's settings." : busy ? "Tap again to stop." : "Turn the gauge on and stay close to it.";
+  $("demoBtn").hidden = busy || connected;
   const nav = $("nav");
-  nav.innerHTML = vis.map(t => `<button role="tab" aria-selected="${t.id === curTab}" data-tab="${t.id}">${t.label}</button>`).join("") +
-    (vis.length < TABS.length ? `<button class="plus" type="button" id="navPlus" aria-label="Show hidden tabs">+</button>` : "");
-  nav.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => selectTab(b.dataset.tab));
-  if ($("navPlus")) $("navPlus").onclick = () => Prof.customise();
-  if (!vis.some(t => t.id === curTab)) selectTab("gauge");
-  sizeGaugeTab();
+  nav.hidden = tabs.length < 2;
+  nav.innerHTML = tabs.map(([id, label]) => `<button role="tab" type="button" data-tab="${id}" aria-selected="${id === curTab}" ${st === "lost" && id !== "gauge" ? "disabled" : ""}>${label}</button>`).join("");
+  nav.querySelectorAll("[data-tab]").forEach(x => x.onclick = () => { curTab = x.dataset.tab; showLink(); window.scrollTo(0, 0); });
+  ["gauge", "keypad", "settings"].forEach(id => { $("tab-" + id).hidden = start || id !== curTab; $("tab-" + id).inert = st === "lost" && id !== "gauge"; });
+  gaugeTab = !start && curTab === "gauge";
+  document.body.classList.toggle("gaugeMode", gaugeTab);
+  $("carLine").textContent = (Cars.active() || {}).name || "";
+  if (gaugeTab) layoutFaces();
 }
-$("connectBtn").onclick = connectClicked;
-$("rate").onchange = () => subscribe().catch(() => {});
 
-$("wizBtn").onclick = () => Prof.wizard();
-$("custBtn").onclick = () => Prof.customise();
-{ const c = Prof.cached(); if (c) { S = c; try { renderSettings(); } catch {} } }       // Setup works without the gauge, from the copy saved on this device
-rebuildNav(); Prof.renderBar(); Prof.renderDevice();
-buildPinned();
-buildChannelList();
+// Short message that also shows in full screen
+let toastTimer = 0;
+function say(text) {
+  let t = $("toast");
+  if (!t) { t = document.createElement("div"); t.id = "toast"; t.setAttribute("role", "status"); }
+  (document.fullscreenElement || document.body).appendChild(t);
+  t.textContent = text; t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 2500);
+}
+
+function refreshScreen() {
+  // The Gauges tab always says when its numbers are not from the car
+  const src = Demo.running ? "DEMO: made-up numbers. Tap to leave" : connected && gaugeStatus.sim ? "SIMULATOR: made-up numbers" : "";
+  if ($("srcBanner").textContent !== src) { $("srcBanner").textContent = src; $("srcBanner").hidden = !src; }
+  if ($("simBtn")) $("simBtn").textContent = gaugeStatus.sim ? "Stop simulator" : "Start simulator";
+  refreshKeypad();
+}
+
+// ---------------- Start-up ----------------
+$("connectBtn").onclick = $("startBtn").onclick = connectClicked;
+$("demoBtn").onclick = () => { Demo.start(); buildFaces(); showLink(); };
+$("srcBanner").onclick = () => { if (Demo.running && !document.fullscreenElement) { Demo.stop(); showLink(); } };
+if (Cars.active()) { S = JSON.parse(JSON.stringify(Cars.active().settings || null)); if (!Cars.active().screens) Cars.saveScreens(screens); }   // keep the layout made before cars had their own
 buildKeypad();
-setInterval(refreshLive, 100);                  // screen updates 10 times a second
-setInterval(() => { if (gaugeStatus.warn !== lastWarnMask || gaugeStatus.warn) pollWarns(); }, 1000);
-renderDiag();
 buildFaces();
-Logs.init();
-
-// Per-device Gauge tab style
-$("faceStyle").value = localStorage.getItem("faceStyle") || "dot";
-$("faceStyle").onchange = () => { localStorage.setItem("faceStyle", $("faceStyle").value); tileEls.forEach(t => t.sig = ""); };
-document.body.classList.add("gaugeMode");
-setTimeout(layoutFaces, 50);
-
-// "?" help: every page with explanations gets a ? button at the top that shows them
-function addHelpButtons() {
-  document.querySelectorAll("main > section").forEach(sec => {
-    if (sec.querySelector(":scope > .helpBtn") || !sec.querySelector(".lead:not(.msg)")) return;
-    const b = document.createElement("button");
-    b.className = "helpBtn"; b.type = "button"; b.textContent = "?"; b.setAttribute("aria-label", "Help for this page");
-    b.onclick = () => { sec.classList.toggle("showhelp"); b.setAttribute("aria-expanded", sec.classList.contains("showhelp")); if (sec.id === "tab-gauge") setTimeout(layoutFaces, 0); };
-    sec.prepend(b);
-  });
-}
-addHelpButtons();
-setInterval(addHelpButtons, 2000);                // sections filled in later (settings, logs) get theirs too
+showLink();
+setInterval(refreshScreen, 100);                  // 10 times a second
+setInterval(() => { if (gaugeStatus.warn !== lastWarnMask || gaugeStatus.warn) pollWarns(); }, 1000);
 
 // CAN keypad full screen: big buttons filling the screen, for use in the car
 $("kpFull").onclick = () => {
@@ -1037,48 +878,14 @@ $("kpFull").onclick = () => {
 };
 document.addEventListener("fullscreenchange", () => { $("kpFull").textContent = document.fullscreenElement === $("tab-keypad") ? "Exit full screen" : "Full screen"; });
 
-// Demo mode: made-up data whenever no gauge is connected
-$("demoOn").checked = localStorage.getItem("demoOn") === "1";
-const demoCheck = () => { if ($("demoOn").checked && !connected) Demo.start(); else Demo.stop(); };
-$("demoOn").onchange = () => { localStorage.setItem("demoOn", $("demoOn").checked ? "1" : "0"); demoCheck(); };
-setInterval(demoCheck, 1000);
-
-// GPS fitted (ticked in the wizard) but not working: say so at the top of every page, so a blank lap page is never a mystery
-let gpsPollBusy = false;
-async function gpsCheck() {
-  const bn = $("gpsBanner");
-  if (!connected || !Prof.fitted().gps) { bn.hidden = true; return; }
-  if (gpsPollBusy) return;
-  gpsPollBusy = true;
-  try {
-    const r = await cmd({ cmd: "gpsget" });
-    const g = r.ok ? r.gps : null;
-    let msg = "";
-    if (g) {
-      if (!g.on) msg = "GPS: switched off in the gauge. Open the Setup wizard to switch it on.";
-      else if (g.alive === 0) msg = "GPS: no data from the module. Check the wiring.";
-      else if (!g.fix) msg = `GPS: searching for satellites${g.sats ? ` (${g.sats})` : ""}…`;
-    }
-    const was = bn.hidden; bn.hidden = !msg; bn.textContent = msg;
-    if (was !== bn.hidden && gaugeTab) setTimeout(layoutFaces, 0);
-  } catch { /* busy or older firmware: leave the banner as it was */ }
-  gpsPollBusy = false;
-}
-setInterval(gpsCheck, 4000);
-demoCheck();
-
-// Auto-connect: reconnect to the gauge this browser has already paired with
-// This browser can't look up paired gauges (Web Bluetooth paired-device lookup is missing): hide the option, Connect still works
-if (!navigator.bluetooth || !navigator.bluetooth.getDevices) $("autoConnRow").style.display = "none";
-$("autoConn").checked = localStorage.getItem("autoConn") !== "0";
-$("autoConn").onchange = () => localStorage.setItem("autoConn", $("autoConn").checked ? "1" : "0");
+// Connect by itself to the gauge this phone has already paired with
 async function autoConnect() {
-  if (!$("autoConn").checked || connected || !navigator.bluetooth || !navigator.bluetooth.getDevices) return;
+  if (connected || !navigator.bluetooth || !navigator.bluetooth.getDevices) return;
   try {
     const list = await navigator.bluetooth.getDevices();
     const saved = localStorage.getItem("gaugeId");
     const d = list.find(x => x.id === saved) || list.find(x => /BPD/i.test(x.name || ""));
-    if (!d) { setState("Tap Connect to find the gauge", false); return; }   // this browser has no paired gauge yet
+    if (!d || dev) return;                         // no paired gauge yet, or the person was quicker
     dev = d;
     dev.addEventListener("gattserverdisconnected", onDisconnected);
     setState("Looking for gauge…", false);
@@ -1096,10 +903,11 @@ async function autoConnect() {
   } catch { setState("Not connected", false); }
 }
 autoConnect();
-$("startTab").value = localStorage.getItem("startTab") || "gauge";
-$("startTab").onchange = () => localStorage.setItem("startTab", $("startTab").value);
-{ const t = document.querySelector(`nav button[data-tab="${$("startTab").value}"]`); if (t && $("startTab").value !== "gauge") setTimeout(() => selectTab($("startTab").value), 0); }
-Track.render($("gpsBox"));                       // lap timer tab works without the gauge (map, library, import)
-setInterval(() => { if (connected && !document.getElementById("tab-logs").hidden) Logs.refresh(); }, 5000);
 requestAnimationFrame(faceLoop);
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator) {
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {   // a new version is ready: show it now if nothing is going on, otherwise next time
+    if (had && linkState() === "off" && !connected && !linking && !Demo.running && !document.querySelector(".mdl")) location.reload();
+  });
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}

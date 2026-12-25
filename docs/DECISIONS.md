@@ -3,6 +3,10 @@
 Newest on top. Add to this list; do not rewrite old entries.
 
 ## 2026-12-25
+- **Car profiles and the setup wizard are back**, as "My cars". This replaces "No car profiles in the core" below. The user wants to use the gauge in several cars. The gauge still holds the correct copy.
+- **Settings and the keypad need a connection.** They only appear when connected, so there is never an unsent change.
+- **Connect first, then the wizard**, because the gauge may already have a car on it.
+- **No GPS in this build, or anything that depends on it** (lap timer, maps, GPS speed). The code is in the archive.
 - **Swipe moves between screens; Edit controls what is shown.** A swipe always does the same thing. The dots are only markers.
 - **Full screen has an X, not a swipe, to leave.** Touches only ever work the gauges, so nothing pops up while driving.
 - **The app explains the PIN before Android's pop-up**, because that pop-up does not mention it.
