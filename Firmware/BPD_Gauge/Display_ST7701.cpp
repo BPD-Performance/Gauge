@@ -24,14 +24,22 @@ static volatile bool flushWanted = false;
 
 static volatile int32_t lastMsyncErr = 0;          // 0 = ESP_OK
 static volatile uint32_t msyncOk = 0, msyncFail = 0;
+// The library switches interrupts off for the whole of one esp_cache_msync() call. The panel needs its next strip of
+// 10 lines every 0.34 ms, and the interrupt that copies it runs on this same core. Writing back the whole frame in one
+// call could make a strip late, and the picture then tears or jumps up and down. So do 8 lines at a time: the strip
+// interrupt can run between calls.
+#define WB_CHUNK  (ESP_PANEL_LCD_WIDTH * 2 * 8)    // 7680 bytes: a multiple of the cache line, and divides the frame exactly
+static_assert(FB_BYTES % WB_CHUNK == 0 && WB_CHUNK % 64 == 0, "write-back pieces must fit the frame and the cache lines");
 static void fbWriteBack(void *fb)
 {
   if (!fb) return;
-  esp_err_t e = esp_cache_msync(fb, FB_BYTES, ESP_CACHE_MSYNC_FLAG_DIR_C2M);
-  if (e != ESP_OK)
-    e = esp_cache_msync(fb, FB_BYTES, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
-  lastMsyncErr = e;
-  if (e == ESP_OK) msyncOk++; else msyncFail++;
+  esp_err_t err = ESP_OK;
+  for (size_t o = 0; o < FB_BYTES; o += WB_CHUNK) {
+    esp_err_t e = esp_cache_msync((uint8_t *)fb + o, WB_CHUNK, ESP_CACHE_MSYNC_FLAG_DIR_C2M);
+    if (e != ESP_OK) err = e;
+  }
+  lastMsyncErr = err;
+  if (err == ESP_OK) msyncOk++; else msyncFail++;
 }
 void LCD_GetCacheStats(int32_t *lastErr, uint32_t *ok, uint32_t *fail) { *lastErr = lastMsyncErr; *ok = msyncOk; *fail = msyncFail; }
 void LCD_SetCacheSync(bool on) { cacheSync = on; Serial.printf("LCD cache write-back %s\n", on ? "ON" : "OFF"); }

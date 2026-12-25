@@ -1,3 +1,13 @@
+# Firmware changes (2026-12-25, picture jump fix, branch fix/display-jump)
+
+- For tearing, lines and the whole picture jumping up and down while just watching. Before each new frame the gauge wrote the whole 460 KB picture back to PSRAM in one library call, which keeps interrupts off until it ends. The panel needs a new strip every 0.34 ms from an interrupt on the same core, so a strip could be late. The write-back now runs 8 lines at a time, with interrupts on between pieces.
+- Only `fbWriteBack` in Display_ST7701.cpp changed.
+- Checked: the compiled library does hold one lock for the whole call. Compiles on ESP32 core 3.3.12 (1047023 bytes, 33%).
+- NOT tested on the gauge. How long the old call blocked was not measured, so this is the most likely cause, not a proven one.
+- Known gap: saving a setting writes to flash, which can still cause one short blink. If jumps remain, next to try: a bigger bounce buffer, then a slower pixel clock.
+
+---
+
 # Firmware changes (2026-12-24, display redraw fix, branch fix/display-redraw)
 
 - Fix for old digits or ring pieces staying on screen. The gauge draws on two screen buffers in turn. LVGL 8.3.1 updates only what just changed and swaps the buffers, so each buffer missed the changes drawn on the other one. Each frame now also redraws the areas of the frame before it.
