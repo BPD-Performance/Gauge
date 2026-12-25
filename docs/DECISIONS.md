@@ -2,6 +2,10 @@
 
 Newest on top. Add to this list; do not rewrite old entries.
 
+## 2026-12-25
+- **The app fits itself to the phone** instead of asking the user to change Chrome's settings.
+- **Connection and auto-fit fixes come before slimming the app**, because they stop the user's new phone from working.
+
 ## 2026-12-24
 - **Display fix: redraw the previous frame's areas as well as the new ones.** Chosen over upgrading LVGL (could break other things, fixing version not confirmed) and over redrawing the whole screen (measured about 9 fps). It follows the frames LVGL really draws, because two gauge updates can land in one frame.
 - **Small core first.** Too much was half finished. The core is the BPD FC gauge plus an app with gauge screens and the CAN keypad. Everything else is archived and may return later, one job at a time.

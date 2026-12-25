@@ -8,6 +8,26 @@ const LIVE = "b9d00004-6a1e-4c2a-9e3d-6b5a8f0c1d01";   // live data
 const $ = id => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
 
+// ---------------- Fit the phone ----------------
+// Chrome's "Desktop site" mode ignores our phone layout and lays the page out about 980 px wide, so everything comes
+// out tiny. A web page can't switch that mode off, so when a touch screen is given a page much wider than the screen
+// itself, the whole app is enlarged to match. Everywhere else fitZoom stays 1 and nothing changes.
+let fitZoom = 1;
+function fitScreen() {
+  const root = document.documentElement;
+  const touch = navigator.maxTouchPoints > 0 && (matchMedia("(pointer: coarse)").matches || Math.min(screen.width, screen.height) < 600);
+  if (!("currentCSSZoom" in root) || !touch) return;
+  root.style.zoom = "";                           // measure the page as Chrome gave it to us
+  const wide = root.clientWidth, sw = Math.min(screen.width, screen.height), sh = Math.max(screen.width, screen.height);
+  const real = matchMedia("(orientation: portrait)").matches ? sw : sh;
+  const r = real > 0 ? wide / real : 1;
+  fitZoom = r > 1.2 ? Math.min(r, 4) : 1;
+  if (fitZoom !== 1) root.style.zoom = fitZoom;
+  root.style.setProperty("--fit", fitZoom);       // for the few styles that use the screen height (vh)
+}
+fitScreen();
+window.addEventListener("resize", fitScreen);      // before the gauges re-measure themselves (added first, so it runs first)
+
 let dev = null, rxC = null, connected = false, userDisconnect = false, retryMs = 2000;
 let S = null;                                   // gauge settings (the saved copy from this device while not connected)
 let gaugeInfo = null;
@@ -48,16 +68,26 @@ async function writeText(text) {
   for (let i = 0; i < bytes.length; i += 180) await rxC.writeValueWithResponse(bytes.slice(i, i + 180));
 }
 
-// Send one command and wait for its reply (commands are queued one at a time)
-function cmd(obj) {
-  const p = chain.then(() => new Promise(async (resolve, reject) => {
-    if (!connected) return reject(new Error("not connected"));
+// Send one command and wait for its reply (commands are queued one at a time).
+// The two waits are separate: writeMs for getting it to the gauge (long while Android is asking for the PIN),
+// then REPLY_WAIT for the answer.
+const REPLY_WAIT = 6000, WRITE_WAIT = 10000;
+function cmd(obj, { linkUp = false, writeMs = WRITE_WAIT } = {}) {
+  const link = linkNo;                           // a command never carries over to a later connection
+  const p = chain.then(() => new Promise((resolve, reject) => {
+    if (link !== linkNo || !rxC || !(connected || linkUp)) return reject(new Error("not connected"));
     const id = Math.floor(Math.random() * 1e9) + 1;
     const text = typeof obj === "string" ? obj : JSON.stringify({ ...obj, id });
-    const timer = setTimeout(() => { waiters = waiters.filter(w => w.timer !== timer); reject(new Error("no reply")); }, 6000);
-    waiters.push({ resolve, timer, id: typeof obj === "string" ? undefined : id });
+    const w = { resolve, reject, timer: 0, id: typeof obj === "string" ? undefined : id };
+    const fail = err => { clearTimeout(w.timer); waiters = waiters.filter(x => x !== w); reject(err); };
+    w.timer = setTimeout(() => fail(new Error("the gauge is not accepting commands")), writeMs);
+    waiters.push(w);
     logConsole("▶", text);
-    try { await writeText(text); } catch (err) { clearTimeout(timer); waiters.pop(); reject(err); }
+    writeText(text).then(() => {
+      if (!waiters.includes(w)) return;          // already answered, or the link dropped
+      clearTimeout(w.timer);
+      w.timer = setTimeout(() => fail(new Error("no reply")), REPLY_WAIT);
+    }, fail);
   }));
   chain = p.catch(() => {});
   return p;
@@ -105,28 +135,85 @@ function setState(text, isConnected) {
   b.classList.toggle("connecting", busy);
 }
 
-async function openLink() {
-  setState("Connecting…", false);
-  const server = await dev.gatt.connect();
-  const svc = await server.getPrimaryService(SVC);
-  rxC = await svc.getCharacteristic(RX);
-  const txC = await svc.getCharacteristic(TX);
-  const liveC = await svc.getCharacteristic(LIVE);
-  txC.addEventListener("characteristicvaluechanged", onTx);
-  liveC.addEventListener("characteristicvaluechanged", onLive);
-  await txC.startNotifications();               // first time: Android asks for the gauge's PIN here
-  await liveC.startNotifications();
-  connected = true;
-  retryMs = 2000;
-  lineBuf = ""; waiters = [];
-  setState("Connected", true);
-  lastWarnMask = -1;
+// Message under the header, for connection help and problems. Tap to close.
+function linkMsg(text) {
+  const m = $("linkMsg");
+  if (m.textContent === text && m.hidden === !text) return;
+  m.textContent = text; m.hidden = !text;
+  if (gaugeTab) setTimeout(layoutFaces, 0);
+}
+$("linkMsg").onclick = () => linkMsg("");
 
-  const info = gaugeInfo = await cmd({ cmd: "info" });
-  await cmd({ cmd: "time", t: Math.floor(Date.now() / 1000), tz: -new Date().getTimezoneOffset() }).catch(() => {});   // dates the logs
+const STEP_WAIT = 20000;                          // longest wait for each connection step
+const PIN_WAIT = 60000;                           // first command: a new phone has to type the gauge's PIN here
+const PIN_HINT = "First time on this phone? Enter the PIN shown on the gauge's Setup page. If you can't see the request, check your notifications.";
+const pause = ms => new Promise(r => setTimeout(r, ms));
+let linking = false, linkNo = 0, abortLink = null, retryTimer = 0;
+
+// Forget the current link. Anything still waiting for a reply is told, so nothing hangs.
+function clearLink(why) {
+  connected = false; rxC = null; linkNo++;
+  const w = waiters; waiters = []; lineBuf = "";
+  w.forEach(x => { clearTimeout(x.timer); x.reject(new Error(why)); });
+}
+
+// Connect and check that the gauge really answers. Only one attempt runs at a time, and every step has a time limit.
+async function openLink() {
+  if (linking) throw new Error("already connecting");
+  linking = true; clearTimeout(retryTimer);
+  clearLink("connection restarted");
+  linkMsg(""); setState("Connecting…", false);
+  const target = dev;
+  let hint = 0;
+  const gone = new Promise((_, rej) => { abortLink = rej; });
+  const step = (p, ms = STEP_WAIT) => {
+    let t; const late = new Promise((_, rej) => { t = setTimeout(() => rej(new Error("the gauge did not answer in time")), ms); });
+    return Promise.race([p, gone, late]).finally(() => clearTimeout(t));
+  };
+  try {
+    const server = await step(target.gatt.connect());
+    hint = setTimeout(() => linkMsg(PIN_HINT), 3000);        // a phone that is already paired is through before this shows
+    const svc = await step(server.getPrimaryService(SVC));
+    const rx = await step(svc.getCharacteristic(RX));
+    const txC = await step(svc.getCharacteristic(TX));
+    const liveC = await step(svc.getCharacteristic(LIVE));
+    txC.addEventListener("characteristicvaluechanged", onTx);
+    liveC.addEventListener("characteristicvaluechanged", onLive);
+    await step(txC.startNotifications(), PIN_WAIT);          // Android may ask for the PIN here or at the first command
+    await step(liveC.startNotifications(), PIN_WAIT);
+    rxC = rx;
+    let info = null;
+    for (let i = 1; !info; i++) {                            // right after pairing the first try can fail, so ask again
+      try {
+        const r = await step(cmd({ cmd: "info" }, { linkUp: true, writeMs: PIN_WAIT }), PIN_WAIT + REPLY_WAIT);
+        if (!r.ok) throw new Error(r.err || "bad reply");
+        info = r;
+      } catch (err) {
+        if (i >= 3 || !target.gatt.connected) throw err;
+        await step(pause(1000));
+      }
+    }
+    gaugeInfo = info;
+    connected = true; retryMs = 2000; lastWarnMask = -1;
+    setState("Connected", true);
+  } catch (err) {
+    clearLink("connection failed");
+    try { target.gatt.disconnect(); } catch {}               // also cancels an attempt that is still trying
+    throw err;
+  } finally {
+    clearTimeout(hint); linking = false; abortLink = null;
+    linkMsg("");
+  }
+  afterLink();                                               // not waited for: a slow reply here is not a lost connection
+}
+
+async function afterLink() {
+  const link = linkNo, info = gaugeInfo;
   $("devInfo").innerHTML = `<p>${info.name || "BPD Gauge"}</p>Firmware ${info.fw}, protocol ${info.proto}`;
-  await subscribe();
-  await loadSettings();
+  await cmd({ cmd: "time", t: Math.floor(Date.now() / 1000), tz: -new Date().getTimezoneOffset() }).catch(() => {});   // dates the logs
+  await subscribe().catch(() => subscribe()).catch(() => {});
+  if (link !== linkNo) return;
+  await loadSettings().catch(() => { if (link === linkNo) linkMsg("Connected, but the gauge's settings did not load. Go to Setup and tap Reload from gauge."); });
 }
 
 // Only ask for what's on screen: every CAN ID on the Live tab, otherwise just the IDs the
@@ -137,26 +224,41 @@ async function subscribe() {
   if (connected) await cmd({ cmd: "sub", ids: liveTab ? [] : FACE_IDS, hz: +$("rate").value });
 }
 
-function onDisconnected() {
-  connected = false;
-  rxC = null;
-  waiters.forEach(w => clearTimeout(w.timer)); waiters = [];
+function onDisconnected(e) {
+  if (e && e.target !== dev) return;              // a gauge we no longer use
+  if (linking) { if (rxC && abortLink) abortLink(new Error("the gauge disconnected")); return; }   // openLink reports it
+  if (!connected) return;                         // we closed it ourselves after a failed attempt
+  clearLink("the gauge disconnected");
+  linkMsg("");
   diagWarns = []; renderDiag(); Prof.renderBar();
   $("gpsBanner").hidden = true;
   setState(userDisconnect ? "Not connected" : "Reconnecting…", false);
-  if (!userDisconnect) setTimeout(tryReconnect, retryMs);
+  if (!userDisconnect) retryLater();
 }
 
+function retryLater() { clearTimeout(retryTimer); retryTimer = setTimeout(tryReconnect, retryMs); }   // never more than one waiting
+
 async function tryReconnect() {
-  if (connected || userDisconnect || !dev) return;
+  if (connected || linking || userDisconnect || !dev) return;
   try { await openLink(); }
-  catch { retryMs = Math.min(retryMs * 1.5, 10000); setState("Reconnecting…", false); setTimeout(tryReconnect, retryMs); }
+  catch {
+    if (userDisconnect) { setState("Not connected", false); return; }
+    retryMs = Math.min(retryMs * 1.5, 10000); setState("Reconnecting…", false); retryLater();
+  }
+}
+
+// Stop connecting or reconnecting (tapping the button while it says Connecting)
+function stopLinking() {
+  userDisconnect = true; clearTimeout(retryTimer);
+  if (abortLink) abortLink(new Error("cancelled"));
+  setState("Not connected", false);
 }
 
 async function connectClicked() {
   if (connected) { if (confirm("Disconnect from the gauge?")) { userDisconnect = true; dev.gatt.disconnect(); } return; }
   if (!navigator.bluetooth) { alert("This browser has no Bluetooth support. Use Chrome on Android or Windows."); return; }
-  userDisconnect = false;
+  if (linking || $("connectBtn").classList.contains("connecting")) { stopLinking(); return; }
+  userDisconnect = false; retryMs = 2000;
   try {
     if (!dev) {
       dev = await navigator.bluetooth.requestDevice({ filters: [{ services: [SVC] }] });
@@ -166,7 +268,9 @@ async function connectClicked() {
     await openLink();
   } catch (err) {
     setState("Not connected", false);
-    if (err.name !== "NotFoundError") alert("Could not connect: " + err.message);
+    if (userDisconnect || err.name === "NotFoundError" && !dev) return;   // cancelled
+    dev = null;                                   // the next tap shows the list of gauges again
+    linkMsg(`Could not connect: ${err.message}. Tap Connect to try again. If it keeps failing, forget the gauge in Android's Bluetooth settings, then connect and enter the PIN shown on its Setup page.`);
   }
 }
 
@@ -596,12 +700,12 @@ function sizeGaugeTab() {
   const tab = $("tab-gauge");
   if (document.fullscreenElement === tab) { tab.style.height = ""; return; }
   const top = tab.getBoundingClientRect().top, nav = document.querySelector("nav").getBoundingClientRect().height;
-  tab.style.height = Math.max(200, window.innerHeight - top - nav - 8) + "px";
+  tab.style.height = Math.max(200, (window.innerHeight - top - nav) / fitZoom - 8) + "px";
 }
 function gridSpace() {
   sizeGaugeTab();
   const box = $("faces");
-  return { W: box.clientWidth || window.innerWidth - 32, H: box.clientHeight || window.innerHeight - 200 };
+  return { W: box.clientWidth || window.innerWidth / fitZoom - 32, H: box.clientHeight || window.innerHeight / fitZoom - 200 };
 }
 function bestFit(n, sp) {
   let best = 0, cols = 1;
@@ -742,11 +846,11 @@ function showChrome() {
   if (document.fullscreenElement === tabGauge && !editMode)
     chromeTimer = setTimeout(() => tabGauge.classList.add("chromeHidden"), CHROME_SHOW_MS);
 }
-tabGauge.addEventListener("pointerdown", e => { swipeFrom = e.clientY < 90 ? { x: e.clientX, y: e.clientY } : null; });
+tabGauge.addEventListener("pointerdown", e => { swipeFrom = e.clientY < 90 * fitZoom ? { x: e.clientX, y: e.clientY } : null; });
 tabGauge.addEventListener("pointerup", e => {
   if (document.fullscreenElement !== tabGauge) return;
   const s = swipeFrom; swipeFrom = null;
-  if (s && e.clientY - s.y > 90 && Math.abs(e.clientX - s.x) < (e.clientY - s.y) * 0.6) { document.exitFullscreen(); return; }
+  if (s && e.clientY - s.y > 90 * fitZoom && Math.abs(e.clientX - s.x) < (e.clientY - s.y) * 0.6) { document.exitFullscreen(); return; }
   showChrome();
 });
 document.addEventListener("fullscreenchange", () => {
@@ -952,14 +1056,16 @@ async function autoConnect() {
     dev.addEventListener("gattserverdisconnected", onDisconnected);
     setState("Looking for gauge…", false);
     try { await openLink(); return; } catch { /* not in range yet: wait for it to advertise */ }
+    setState("Not connected", false);
+    if (userDisconnect || dev !== d) return;     // stopped by the user
     if (dev.watchAdvertisements) {
       dev.addEventListener("advertisementreceived", async () => {
-        if (connected) return;
+        if (connected || linking || userDisconnect || dev !== d) return;
         try { await dev.unwatchAdvertisements?.(); } catch {}
         try { await openLink(); } catch { setState("Not connected", false); }
       }, { once: true });
       await dev.watchAdvertisements();
-    } else setState("Not connected", false);
+    }
   } catch { setState("Not connected", false); }
 }
 autoConnect();

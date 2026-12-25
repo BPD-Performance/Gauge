@@ -1,12 +1,13 @@
 # Status
 
-Last updated: 2026-12-24. Newest facts replace old ones here; history lives in the two `CHANGES.md` files.
+Last updated: 2026-12-25. Newest facts replace old ones here; history lives in the two `CHANGES.md` files.
 
 ## Where things are
 - `main` (6d97eb3): the live app (cache v30) and the matching firmware. Still the full version.
 - `archive/full-2026-12`: snapshot of the full version plus the Neon skin files.
 - `core/basic-setup`: these notes. No code changes. Only on the PC.
 - `fix/display-redraw`: built on `core/basic-setup`, adds the display fix. Only on the PC.
+- `fix/app-connect-fit`: built on `fix/display-redraw`, adds the app connection and auto-fit fixes (cache v31). Only on the PC, so the live app does not have them yet.
 
 ## Checked on 2026-12-24
 - PC tested: firmware compiles on ESP32 core 3.3.12 (33% of program space, 27% of memory).
@@ -14,7 +15,7 @@ Last updated: 2026-12-24. Newest facts replace old ones here; history lives in t
 - Not tested: real gauge, phone, real Bluetooth, head unit, screen rotation, car.
 
 ## Known bugs
-Bug 1 has a fix waiting for a gauge test. The others are not fixed.
+Bug 1 has a fix waiting for a gauge test. Bugs 5, 6, 10, 11 and 12 have fixes on `fix/app-connect-fit`, PC tested only. The others are not fixed.
 | # | Where | Problem | Evidence |
 |---|---|---|---|
 | 1 | Gauge | Partial redraw expects LVGL to keep two screen buffers matched; 8.3.1 only swaps them. Likely cause of digit patches. **Fix on `fix/display-redraw`, PC tested only.** | Read in code, reproduced in a PC model |
@@ -26,6 +27,9 @@ Bug 1 has a fix waiting for a gauge test. The others are not fixed.
 | 7 | App | "Settings are different" prompt after a tick-box change or a Fahrenheit limit. Goes away when car profiles are removed. | Reproduced with fake gauge |
 | 8 | App | A blank number box is sent to the gauge as an empty value. | Reproduced with fake gauge |
 | 9 | App | `sw.js` can save a server error page over the good offline copy, and waits forever on a weak signal. | Reproduced in Node |
+| 10 | App | Tiny layout on a phone when Chrome is in "Desktop site" mode. | User's screenshots match a 980 px page |
+| 11 | App | "No reply" on a new phone: 6 s limit includes typing the PIN. Can also stay on "Connecting" forever. | User's screenshots; PIN cause likely, not confirmed |
+| 12 | App | A drop while a command waits for its reply blocks all later commands. | Found in code, checked with fake gauge |
 
 To check, read in code only:
 - Two quick settings changes could lose the first one (`Settings_ApplyFrom`).
@@ -35,5 +39,5 @@ To check, read in code only:
 ## Plan
 1. [x] Linked folder, archive, rules and goal.
 2. [ ] Fix the display redraw (bug 1) with the rest of the gauge code unchanged. Code done and PC tested; waiting for the user to flash and check.
-3. [ ] Slim down the app, fix bugs 5, 6, 8 and 9, confirm 7 is gone. User tests on the phone.
+3. [ ] App. First part done and PC tested: connection and auto-fit (5, 6, 10, 11, 12), waiting for a phone test. Still to do: slim down, fix 8 and 9, confirm 7 is gone. User tests on the phone.
 4. [ ] Slim down the gauge code, add the real keypad switch (bug 4), fix 2 and 3. User flashes, then tests in the car.
