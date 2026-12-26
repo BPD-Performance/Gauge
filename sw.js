@@ -2,7 +2,7 @@
 // a new version is fetched in the background and shown once all of it has arrived.
 // The offline copy is saved in one go when a new version installs, so it can never be a mix of old and new files.
 // Change the number in CACHE with every change to the app.
-const CACHE = "bpd-gauge-v37";
+const CACHE = "bpd-gauge-v38";
 const FILES = ["./", "index.html", "app.js", "haltech.js", "gauge.js", "demo.js", "cars.js", "logs.js", "keys.js", "bpddot.ttf", "logo-flames.png", "manifest.webmanifest",
   "icon-192.png", "icon-512.png", "icon-maskable-512.png"];
 // "reload" skips the browser's own 10-minute cache.

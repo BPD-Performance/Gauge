@@ -50,7 +50,7 @@ input:focus,select:focus,button:focus-visible{outline:3px solid var(--pink);outl
 .key{min-height:72px;border:2px solid var(--amber);background:var(--bg);font:14px var(--dot);color:var(--amber);padding:6px;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;border-radius:0;position:relative;overflow:hidden;overflow-wrap:anywhere}
 .key b{display:block;font-weight:400}
 .key::after{content:"";position:absolute;left:0;bottom:0;height:8px;width:0;background:var(--pink)}
-.key.holding::after{width:100%;transition:width 1s linear}
+.key.holding::after{width:100%;transition:width .6s linear}
 .key.fired{background:var(--pink);color:#fff}
 .keypad.editing .key{border-style:dashed}
 .key small{display:block;color:var(--amber2);font-size:11px}
@@ -163,6 +163,7 @@ section[inert]{opacity:.35}
 .ck2.big{min-height:48px;font-size:15px;gap:12px}
 .warnRow{border-bottom:1px solid var(--line)}.warnRow:last-child{border-bottom:0}
 .pg{padding:8px 0}.pg label{margin:0;font-size:14px;color:var(--amber);padding:12px 0}
+.lgWhat{margin:18px 0 4px;font:15px var(--dot)}
 .swp{margin-left:auto;font:12px var(--dot);color:var(--amber2)}
 .secbody .pgOff{margin:14px 0 0;font:12px var(--dot)}
 .pr .btn{min-height:44px;padding:0 12px}

@@ -1,3 +1,12 @@
+# App v38 (2026-12-26, shorter hold and logging list, branch feature/logger)
+
+- Keypad hold is 0.6 seconds instead of 1. The gauge's own buttons need firmware 1.1-beta4 for the same.
+- "Vibrates" instead of "buzzes".
+- Settings, Logging: What to record is always open.
+- PC tested with a pretend gauge. NOT tested on the phone.
+
+---
+
 # App v37 (2026-12-26, one buzz and quicker reconnecting, branch feature/logger)
 
 - Keypad: one buzz only, once the gauge has taken the press. Android's own long-press buzz came at about half a second and felt like the press was done, so people let go too early. The touch is now stopped before Android sees a long press. Sliding off a button still scrolls the page.

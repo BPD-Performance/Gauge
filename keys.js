@@ -1,10 +1,10 @@
 "use strict";
 // The CAN keypad: 15 buttons the ECU can use, what the owner calls them, and which ones are on the gauge's own keypad pages (up to 4 pages of 4).
 // Names, types and spots are kept on the gauge. Each car on this phone has a copy, so they follow the car.
-// A button has to be held for 1 second, here and on the gauge, so a stray touch does nothing.
+// A button has to be held for 0.6 seconds, here and on the gauge, so a stray touch does nothing.
 
 const Keys = (() => {
-  const N = 15, LOG = 16, HOLD_MS = 1000, MAX = 10, PER = 4, PADS = 4;   // same limits as Keypad_Cfg.h
+  const N = 15, LOG = 16, HOLD_MS = 600, MAX = 10, PER = 4, PADS = 4;   // same limits as Keypad_Cfg.h
   const SPOTS = ["Top left", "Top right", "Bottom left", "Bottom right"];
   const blank = () => ({ n: Array(N).fill(""), t: Array(N).fill(0), s: Array(PER * PADS).fill(0) });      // names, types (0 press, 1 on/off), spots (0 empty, 1-15, 16 log)
   const older = () => { const k = blank(); k.n.splice(0, 3, "Boost +", "Boost -", "Rot idle"); k.t[2] = 1; k.s.splice(0, 4, 2, 1, 3, LOG); return k; };   // gauge versions with fixed buttons
@@ -52,9 +52,9 @@ const Keys = (() => {
   }
 
   // ---------- pressing ----------
-  const buzz = () => { if (navigator.vibrate) navigator.vibrate(60); };         // only once the gauge has taken it
+  const vibrate = () => { if (navigator.vibrate) navigator.vibrate(60); };         // only once the gauge has taken it
   async function press(b) {
-    try { await ask(isHeld(b) ? { cmd: "hold", btn: b, on: 0 } : kp.t[b - 1] ? { cmd: "hold", btn: b, on: 1 } : { cmd: "key", btn: b }); buzz(); }
+    try { await ask(isHeld(b) ? { cmd: "hold", btn: b, on: 0 } : kp.t[b - 1] ? { cmd: "hold", btn: b, on: 1 } : { cmd: "key", btn: b }); vibrate(); }
     catch (e) { say(e.message); }
   }
   const logOk = () => !!(gaugeStatus.log & 1);
@@ -67,7 +67,7 @@ const Keys = (() => {
   const spotReady = i => at(i) === LOG ? logOk() : at(i) > 0;
   async function pressSpot(i) {                    // a spot on the keypad face in the Gauges tab
     if (at(i) !== LOG) return press(at(i));
-    try { await ask({ cmd: "log", on: gaugeStatus.log & 2 ? 0 : 1 }); buzz(); } catch (e) { say(e.message); }
+    try { await ask({ cmd: "log", on: gaugeStatus.log & 2 ? 0 : 1 }); vibrate(); } catch (e) { say(e.message); }
   }
   // What the keypad face draws for each spot
   const title = () => pads().length > 1 ? `KEYPAD ${padNo() + 1}/${pads().length}` : "KEYPAD";
@@ -77,7 +77,7 @@ const Keys = (() => {
   // ---------- the Keypad tab ----------
   function holdToPress(el, fire) {
     let timer = 0, x = 0, y = 0, slide = false;
-    // Android buzzes by itself after about half a second, which feels like the press is done. Stopping the touch here stops
+    // Android vibrates by itself after about half a second, which feels like the press is done. Stopping the touch here stops
     // that, but also normal scrolling, so a finger that slides off scrolls the page below.
     el.addEventListener("touchstart", e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
     const stop = () => { clearTimeout(timer); timer = 0; el.classList.remove("holding"); };
@@ -99,7 +99,7 @@ const Keys = (() => {
     box.classList.toggle("editing", edit);
     box.innerHTML = kp.n.map((n, i) => `<button class="key" type="button" data-b="${i + 1}"><b>${esc(n) || i + 1}</b><small>${n ? "Button " + (i + 1) : ""}${kp.t[i] ? (n ? ", " : "") + "on/off" : ""}</small></button>`).join("");
     box.querySelectorAll(".key").forEach(k => { const b = +k.dataset.b; if (edit) k.onclick = () => editButton(b); else holdToPress(k, () => press(b)); });
-    $("kpHelp").textContent = edit ? "Tap a button to name it. Use the same button number in your ECU software." : "Hold a button for 1 second. It buzzes once when it is pressed.";
+    $("kpHelp").textContent = edit ? "Tap a button to name it. Use the same button number in your ECU software." : "Hold a button until it vibrates. That means it is pressed.";
     $("kpSpots").hidden = !edit;
     if (edit) {
       const last = kp.s.reduce((m, v, i) => v ? Math.floor(i / PER) : m, -1), show = Math.min(PADS, last + 2);       // pages in use and one empty one to fill

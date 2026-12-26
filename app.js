@@ -685,12 +685,12 @@ function buildFaces() {
   layoutFaces();
 }
 
-function attachFaceInput(cv, i) {                 // hold 1 s = keypad button, hold 2 s = reset peak. Swipes are handled for the whole tab below
+function attachFaceInput(cv, i) {                 // hold 0.6 s = keypad button, hold 2 s = reset peak. Swipes are handled for the whole tab below
   let x0 = 0, y0 = 0, holdTimer = null, held = false, moved = false;
   const stop = () => { clearTimeout(holdTimer); GaugeView.holdSpot(-1); };
   const pt = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * 480 / r.width, (e.clientY - r.top) * 480 / r.height]; };
   const TAP = 15;                                 // more movement than this is not a tap or a hold
-  cv.addEventListener("touchstart", e => { if (e.cancelable) e.preventDefault(); }, { passive: false });   // no Android long-press buzz: it comes before the hold is done
+  cv.addEventListener("touchstart", e => { if (e.cancelable) e.preventDefault(); }, { passive: false });   // no Android long-press vibration: it comes before the hold is done
   cv.onpointerdown = e => {
     [x0, y0] = pt(e); held = false; moved = !e.isPrimary || !!e.button;
     stop();

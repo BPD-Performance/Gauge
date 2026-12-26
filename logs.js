@@ -368,7 +368,7 @@ const Logs = (() => {
     return `<p>Records to the gauge's SD card. Turning it on also adds the Logs tab.</p>${status.st.sd ? "" : `<p>There is no SD card in the gauge.</p>`}${box("lgOn", "Record logs", c.mode !== OFF)}` + (c.mode === OFF ? "" :
       `<div class="grid">${sel_("lgStart", "Recording starts", [[0, "When I tap Start"], [2, "With the engine"]], c.mode === 0 ? 0 : 2)}${sel_("lgRate", "Readings a second", [[10, "10"], [20, "20"], [50, "50"]], c.rate)}</div>
       <p>An hour takes about ${size(rowSize(c.ch) * c.rate * 3600)}.</p>
-      <details class="sub" data-sec="logch" ${openSecs.has("logch") ? "open" : ""}><summary>What to record</summary>${CH.map((x, i) => box("lgC" + i, x.n, c.ch & (1 << i))).join("")}</details>`);
+      <h3 class="lgWhat">What to record</h3>${CH.map((x, i) => box("lgC" + i, x.n, c.ch & (1 << i))).join("")}`);
   }
   const sel_ = (id, label, opts, v) => sel(id, label, opts).replace(`value="${v}"`, `value="${v}" selected`);
   function wireSettings() {
