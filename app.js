@@ -109,7 +109,7 @@ function onLive(e) {
     gaugeStatus.sim = n >= 11 ? v.getUint8(10) : 0;
     gaugeStatus.dyno = n >= 14 ? v.getUint8(13) : 0;
     gaugeStatus.log = n >= 15 ? v.getUint8(14) : 0;
-  }
+  } else if (type === 0x03) Logs.onChunk(v);      // part of a log being fetched
 }
 
 // ---------------- Connection ----------------
@@ -470,6 +470,7 @@ async function loadSettings() {
   const r = await cmd({ cmd: "get" });
   if (!r.ok) throw new Error(r.err || "no settings");
   S = r.settings;
+  try { await Logs.load(); } catch (e) { if (link !== linkNo) return; }   // the app works without logging
   await Cars.onConnect(gaugeInfo, S);
   if (link !== linkNo) return;
   settingsOk = hadLink = true;
@@ -501,6 +502,7 @@ function renderSettings() {
         ${sel("tachmax", "Rev counter goes to", [7000, 8000, 9000, 10000].map(v => [v, v]))}${sel("acycle", "Each warning shows for", [[1000, "1 s"], [1500, "1.5 s"], [2000, "2 s"], [3000, "3 s"], [4000, "4 s"], [5000, "5 s"]])}</div>
       ${tick("shift_show", "Flash the shift light", S.shift_show === undefined || S.shift_show)}
       <div class="grid">${sel("shift_rgb", "Shift light colour", colours.map(c => [parseInt(c[1].slice(1), 16), c[0]]))}${sel("faceStyle", "Look on this phone", [["dot", "Dot matrix"], ["clear", "Clear"]])}</div>`) +
+    (Logs.supported() ? sec("log", "Logging", Logs.settingsHtml()) : "") +
     sec("adv", "Advanced", `
       <details class="sub" data-sec="gear" ${openSecs.has("gear") ? "open" : ""}><summary>Gearing and tyres</summary><p>Only needed if the speed or gear shown is wrong.</p>
         <div class="grid">${sel("gearSrc", "Gear comes from", ["Worked out from RPM", "The ECU", "Off"])}${sel("spdSrc", "ECU speed comes from", ["Use it as it is", "Gearbox or rear wheels", "Front wheels"])}
@@ -514,7 +516,7 @@ function renderSettings() {
 
   const box = $("settingsBody");
   box.querySelectorAll("[data-sec]").forEach(d => d.ontoggle = () => { d.open ? openSecs.add(d.dataset.sec) : openSecs.delete(d.dataset.sec); });
-  Cars.render($("carBox")); renderPages();
+  Cars.render($("carBox")); renderPages(); Logs.wireSettings();
   // Numbers: saved when you leave the box. Anything that is not a number puts the old value back.
   box.querySelectorAll("[data-num]").forEach(i => i.onchange = () => {
     const k = i.id, v = metric(i.value, i.dataset.num);
@@ -820,10 +822,15 @@ const linkState = () => connected && settingsOk ? "on" : hadLink ? "lost" : "off
 const keypadOn = () => !!(S && S.on && S.on[KEYPAD_PAGE]);
 
 function showLink() {
-  const st = linkState(), start = st === "off" && !Demo.running;
-  const tabs = [["gauge", "Gauges"], ...(st === "off" ? [] : [...(keypadOn() ? [["keypad", "Keypad"]] : []), ["settings", "Settings"]])];
+  const st = linkState();
+  const tabs = [["gauge", "Gauges"], ...(st === "off" ? [] : [...(keypadOn() ? [["keypad", "Keypad"]] : []), ...(Logs.on() ? [["logs", "Logs"]] : []), ["settings", "Settings"]])];
+  if (st !== "off" || Demo.running) Logs.offline = false;
+  if (Logs.offline) { tabs.length = 0; tabs.push(["logs", "Logs"]); curTab = "logs"; }      // looking at saved logs without the gauge
   if (!tabs.some(t => t[0] === curTab)) curTab = "gauge";
+  const start = st === "off" && !Demo.running && !Logs.offline;
   $("start").hidden = !start;
+  $("savedBtn").hidden = !Logs.saved || connected;
+  $("logHome").hidden = !Logs.offline;
   $("connectBtn").hidden = start;                 // the big button does the job there
   const busy = $("connectBtn").classList.contains("connecting"), b = $("startBtn");
   b.classList.toggle("connecting", busy);
@@ -833,9 +840,9 @@ function showLink() {
   $("demoBtn").hidden = busy || connected;
   const nav = $("nav");
   nav.hidden = tabs.length < 2;
-  nav.innerHTML = tabs.map(([id, label]) => `<button role="tab" type="button" data-tab="${id}" aria-selected="${id === curTab}" ${st === "lost" && id !== "gauge" ? "disabled" : ""}>${label}</button>`).join("");
-  nav.querySelectorAll("[data-tab]").forEach(x => x.onclick = () => { curTab = x.dataset.tab; showLink(); window.scrollTo(0, 0); });
-  ["gauge", "keypad", "settings"].forEach(id => { $("tab-" + id).hidden = start || id !== curTab; $("tab-" + id).inert = st === "lost" && id !== "gauge"; });
+  nav.innerHTML = tabs.map(([id, label]) => `<button role="tab" type="button" data-tab="${id}" aria-selected="${id === curTab}" ${st === "lost" && id !== "gauge" && id !== "logs" ? "disabled" : ""}>${label}</button>`).join("");
+  nav.querySelectorAll("[data-tab]").forEach(x => x.onclick = () => { curTab = x.dataset.tab; showLink(); window.scrollTo(0, 0); if (curTab === "logs") Logs.refresh(); });
+  ["gauge", "keypad", "logs", "settings"].forEach(id => { $("tab-" + id).hidden = start || id !== curTab; $("tab-" + id).inert = st === "lost" && id !== "gauge" && id !== "logs"; });
   gaugeTab = !start && curTab === "gauge";
   document.body.classList.toggle("gaugeMode", gaugeTab);
   $("carLine").textContent = (Cars.active() || {}).name || "";
@@ -857,12 +864,16 @@ function refreshScreen() {
   const src = Demo.running ? "DEMO: made-up numbers. Tap to leave" : connected && gaugeStatus.sim ? "SIMULATOR: made-up numbers" : "";
   if ($("srcBanner").textContent !== src) { $("srcBanner").textContent = src; $("srcBanner").hidden = !src; }
   if ($("simBtn")) $("simBtn").textContent = gaugeStatus.sim ? "Stop simulator" : "Start simulator";
-  refreshKeypad();
+  refreshKeypad(); Logs.tickState();
 }
 
 // ---------------- Start-up ----------------
 $("connectBtn").onclick = $("startBtn").onclick = connectClicked;
 $("demoBtn").onclick = () => { Demo.start(); buildFaces(); showLink(); };
+$("savedBtn").onclick = () => { Logs.offline = true; showLink(); Logs.refresh(); };
+$("logHome").onclick = () => { Logs.close(); Logs.offline = false; curTab = "gauge"; showLink(); };
+$("gMark").onclick = Logs.mark;
+Logs.loadSaved().then(showLink);
 $("srcBanner").onclick = () => { if (Demo.running && !document.fullscreenElement) { Demo.stop(); showLink(); } };
 if (Cars.active()) { S = JSON.parse(JSON.stringify(Cars.active().settings || null)); if (!Cars.active().screens) Cars.saveScreens(screens); }   // keep the layout made before cars had their own
 buildKeypad();

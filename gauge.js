@@ -138,15 +138,17 @@ const GaugeView = (() => {
   // A face draws from one data source. LIVE is what the gauge (or Demo mode) is sending right now.
   const newMem = () => ({ boostPk: null, iatPk: null, runSince: 0, idleSince: 0 });
   const liveMem = newMem();
+  // The log viewer draws from its own source, so a replay never mixes with live data. has(channel) = is it in this log?
+  const makeSource = () => ({ replay: true, frames: {}, status: { kmh: null, gear: null, held: 0, sim: 0, warn: 0, log: 0, t: 0 }, warns: [], mem: newMem(), has: () => false });
   const LIVE = { get frames() { return frames; }, get status() { return gaugeStatus; },
     get warns() { return diagWarns; }, mem: liveMem };
-  const cur = LIVE;
+  let cur = LIVE;
 
   // ---------------- Data ----------------
   const be16 = (d, o) => (d[o] << 8) | d[o + 1];
   function readData() {
     const now = performance.now(), gs = cur.status;
-    const fr = id => { const f = cur.frames[id]; return f && now - f.t < 1000 ? f.data : null; };
+    const fr = id => { const f = cur.frames[id]; return f && (cur.replay || now - f.t < 1000) ? f.data : null; };
     const a = fr(0x360), b = fr(0x361), c = fr(0x362), l = fr(0x368), t = fr(0x372), e = fr(0x3E0), e1 = fr(0x3E1), tl = fr(0x3E9);
     const baro = t ? be16(t, 6) / 10 : 101.3;
     const d = {
@@ -156,9 +158,11 @@ const GaugeView = (() => {
       batt: t ? be16(t, 0) / 10 : null, tgtBoost: t ? be16(t, 4) / 10 : null,
       clt: e ? be16(e, 0) / 10 - 273.15 : null, iat: e ? be16(e, 2) / 10 - 273.15 : null, oilT: e ? be16(e, 6) / 10 - 273.15 : null,
       eth: e1 ? be16(e1, 4) / 10 : null, tgtLam: tl ? be16(tl, 4) / 1000 : null,
-      kmh: gs.t && now - gs.t < 2000 ? gs.kmh : null,
-      gear: gs.t && now - gs.t < 2000 ? gs.gear : null,
+      kmh: gs.t && (cur.replay || now - gs.t < 2000) ? gs.kmh : null,
+      gear: gs.t && (cur.replay || now - gs.t < 2000) ? gs.gear : null,
     };
+    // A log may not have every reading: show those as missing, not as zero
+    if (cur.replay) Object.entries({ rpm: 0, boost: 1, tgtBoost: 2, lam: 3, tgtLam: 4, eth: 5, oilP: 6, oilT: 7, clt: 8, cltP: 9, fuelP: 10, duty: 11, iat: 12, batt: 13, tps: 14 }).forEach(([k, c]) => { if (!cur.has(c)) d[k] = null; });
     if (d.cltP !== null && d.cltP < -50) d.cltP = null;
     if (d.fuelP !== null && d.fuelP < -50) d.fuelP = null;
     if (d.lam !== null && (d.lam < 0.5 || d.lam > 2)) d.lam = null;
@@ -357,6 +361,7 @@ const GaugeView = (() => {
   // opts.simple: small face, so drop the dial numbers and bottom rows and keep the big number
   function render(type, ctx, tile, opts) {
     opts = opts || {};
+    cur = opts.src || LIVE;
     const d = readData(), mem = cur.mem;
     {
       if (d.boost !== null && (mem.boostPk === null || d.boost > mem.boostPk)) mem.boostPk = d.boost;
@@ -396,7 +401,7 @@ const GaugeView = (() => {
         const tc = on ? C_BG : col, cx = x + KB_W / 2;
         if (b < 2) { drawText("BOOST", cx, y + 28, CELL_SMALL, tc, 1); drawText(b ? "+" : "-", cx, y + 62, 4.5, tc, 1); }
         else if (b === 2) { drawText("ROT IDLE", cx, y + 28, CELL_SMALL, tc, 1); drawText(s.idle ? "ON" : "OFF", cx, y + 62, CELL_MED, tc, 1); }
-        else { drawText("LOG", cx, y + 28, CELL_SMALL, tc, 1); drawText(s.log === 0 ? "NO SD" : s.log === 2 ? "REC" : "OFF", cx, y + 62, CELL_MED, tc, 1); }
+        else { drawText("LOG", cx, y + 28, CELL_SMALL, tc, 1); drawText(s.log === 0 ? "--" : s.log === 2 ? "REC" : "OFF", cx, y + 62, CELL_MED, tc, 1); }
       });
     } else if (s.mode === "face") {
       let [name, el, er, mo] = MOODS[s.mood];
@@ -447,5 +452,5 @@ const GaugeView = (() => {
 
   function resetPeak(type) { if (type === 0) liveMem.boostPk = null; if (type === 6) liveMem.iatPk = null; }
 
-  return { render, tap, resetPeak };
+  return { render, tap, resetPeak, makeSource };
 })();

@@ -109,6 +109,7 @@ const Cars = (() => {
     SENSORS.forEach(x => { was[x.k] = !!w[x.warn + "_on"] && x.pages.every(p => w.on[p]); });
     const has = { ...was };
     let keypad = !!w.on[PG.keypad];
+    const logs = Logs.ready ? Logs.wizStart(fresh) : null;      // null = this gauge cannot log
     const LIMITS = [["w_clt", "Water temperature above", "t"], ["w_op", "Oil pressure below", "p", "oilP"], ["w_bst", "Boost above", "p"], ["w_shift", "Redline (rpm)", "r"]];
     const tick = (id, label, on) => `<label class="ck2 big"><input type="checkbox" id="${id}" ${on ? "checked" : ""}> ${label}</label>`;
     const steps = [
@@ -117,13 +118,14 @@ const Cars = (() => {
       { t: "What does it have?", html: () => `<p>Tick the sensors that are fitted. The rest stay hidden.</p>${SENSORS.map(x => tick("wz_" + x.k, x.label, has[x.k])).join("")}
           <p style="margin-top:16px">Do you want to use the CAN keypad?</p>${tick("wz_keypad", "Show the CAN keypad", keypad)}`,
         read: b => { SENSORS.forEach(x => { has[x.k] = b.querySelector("#wz_" + x.k).checked; }); keypad = b.querySelector("#wz_keypad").checked; } },
+      ...(logs ? [{ t: "Logs", html: () => Logs.wizHtml(logs), read: b => Logs.wizRead(b, logs) }] : []),
       { t: "Units", html: () => sel("wPu", "Pressure", PU) + sel("wTu", "Temperature", TU) + sel("wSu", "Speed", SU),
         init: b => { b.querySelector("#wPu").value = w.pu; b.querySelector("#wTu").value = w.tu; b.querySelector("#wSu").value = w.su; },
         read: b => { w.pu = +b.querySelector("#wPu").value; w.tu = +b.querySelector("#wTu").value; w.su = +b.querySelector("#wSu").value; } },
       { t: "Warn me when", html: () => LIMITS.filter(l => !l[3] || has[l[3]]).map(([k, l, t]) => `<div class="wlim">${fld("wz_" + k, `${l} ${uLbl(t, w)}`, `value="${shown(w[k], t, w)}"`)}</div>`).join("") + `<p>You can change these any time in Settings.</p>`,
         read: (b, back) => { for (const [k, l, t] of LIMITS) { const i = b.querySelector("#wz_" + k); if (!i || i.value === shown(w[k], t, w)) continue;
           const v = metric(i.value, t, w); if (v === null) { if (back) continue; i.focus(); return `${l}: enter a number.`; } w[k] = v; } } },
-      { t: "Ready to save", html: () => `<table class="diff">${[["Car", w.name || "My car"], ["Sensors", SENSORS.filter(x => has[x.k]).map(x => x.label).join(", ") || "Standard ones only"], ["CAN keypad", keypad ? "On" : "Off"],
+      { t: "Ready to save", html: () => `<table class="diff">${[["Car", w.name || "My car"], ["Sensors", SENSORS.filter(x => has[x.k]).map(x => x.label).join(", ") || "Standard ones only"], ["CAN keypad", keypad ? "On" : "Off"], ...(logs ? [["Logs", logs.on ? "On" : "Off"]] : []),
           ["Units", [PU[w.pu], TU[w.tu], SU[w.su]].join(", ")]].map(([a, b]) => `<tr><th>${a}</th><td>${esc(b)}</td></tr>`).join("")}</table>` }];
 
     const finish = async () => {
@@ -137,6 +139,7 @@ const Cars = (() => {
       [PG.oil, PG.afr, PG.fuel].forEach(p => { if (fresh || pageOf(p).some(x => has[x.k] !== was[x.k])) n.on[p] = pageOf(p).some(x => has[x.k]) ? 1 : 0; });
       n.on[PG.keypad] = keypad ? 1 : 0;
       if (n.tachmax <= n.w_shift) n.tachmax = Math.min(10000, Math.ceil((n.w_shift + 500) / 1000) * 1000);   // the dial must reach the redline
+      if (logs) await Logs.wizSave(logs, fresh);
       const got = await pushSettings(n), id = fresh || !activeId ? newId() : activeId, name = w.name || "My car";
       await tellGauge(id, name, 2);
       const before = S.on;

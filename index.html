@@ -135,6 +135,19 @@ nav button:disabled{opacity:.35}
 section[inert]{opacity:.35}
 #srcBanner{border:0;cursor:pointer;min-height:36px;align-self:flex-start}
 #toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--warn);color:#fff;font:14px var(--body);padding:10px 16px;z-index:60;max-width:90%}
+/* Logs */
+#tab-logs h2{margin:20px 0 10px}#tab-logs .list{margin-top:0}
+#logBody p,#logView p{color:var(--amber2);font-size:.95rem;margin:8px 0}
+.recRow{display:flex;align-items:center;gap:8px}.recRow>span{flex:1;font:15px var(--dot)}.recRow .rec{color:var(--warn)}
+.lr{display:flex;align-items:center;gap:8px;padding-right:8px;border-bottom:1px solid var(--line)}.lr:last-child{border-bottom:0}
+.lopen{flex:1;min-width:0;text-align:left;background:none;border:0;color:var(--amber);padding:12px;min-height:60px;cursor:pointer;font:14px var(--body)}
+.lopen b{display:block;font:16px var(--dot);margin-bottom:2px}.lopen span{color:var(--amber2)}
+.lr .btn{padding:0 10px;font-size:12px}
+.vT{font:20px var(--dot);margin:0}
+#vRead{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:6px;font:11px var(--dot);margin:8px 0}#vRead b{display:block;font:17px var(--dot)}
+#vCv{display:block;width:100%;height:320px;border:2px solid var(--line);touch-action:none}
+.vbar{display:flex;gap:8px;align-items:center;margin:10px 0}.vbar .btn{font-size:13px;padding:0 14px}#vTime{margin-left:auto;font:15px var(--dot)}
+#vFace{max-width:320px;margin:12px auto}
 /* Settings and wizard */
 #carLine{font:18px var(--dot);margin:4px 0 0}
 #msg{position:sticky;top:60px;z-index:5;background:var(--bg);margin:4px 0;padding:4px 0}
@@ -161,6 +174,7 @@ details.sub>summary{font:14px var(--dot);min-height:48px;display:flex;align-item
 <div id="start">
  <button class="btn" id="startBtn" type="button">Connect</button>
  <p id="startTxt">Turn the gauge on and stay close to it.</p>
+ <button class="link" id="savedBtn" type="button" hidden>Saved logs</button>
  <button class="link" id="demoBtn" type="button">Try the demo</button>
 </div>
 
@@ -168,6 +182,7 @@ details.sub>summary{font:14px var(--dot);min-height:48px;display:flex;align-item
  <div class="gbar">
   <button class="btn ghost" id="gEdit" type="button">Edit</button>
   <button class="btn ghost" id="gFull" type="button">Full screen</button>
+  <button class="btn pink" id="gMark" type="button" hidden>Mark</button>
   <button class="btn" id="gAdd" type="button" hidden>+ Add gauge</button>
   <button class="btn ghost" id="gAddScreen" type="button" hidden>+ Screen</button>
   <button class="btn ghost" id="gDelScreen" type="button" hidden>Remove screen</button>
@@ -185,6 +200,12 @@ details.sub>summary{font:14px var(--dot);min-height:48px;display:flex;align-item
  <p class="lead">Tap to press. Hold for 1 second to keep a button on; tap it again to turn it off.</p>
 </section>
 
+<section id="tab-logs" hidden>
+ <button class="btn ghost" id="logHome" type="button" hidden>Close saved logs</button>
+ <div id="logBody"></div>
+ <div id="logView" hidden></div>
+</section>
+
 <section id="tab-settings" hidden>
  <p id="carLine"></p>
  <p id="msg" role="status"></p>
@@ -198,5 +219,6 @@ details.sub>summary{font:14px var(--dot);min-height:48px;display:flex;align-item
 <script src="gauge.js"></script>
 <script src="demo.js"></script>
 <script src="cars.js"></script>
+<script src="logs.js"></script>
 <script src="app.js"></script>
 </body></html>

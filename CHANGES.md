@@ -1,3 +1,16 @@
+# App v34 (2026-12-26, Logs, branch feature/logger)
+
+- New Logs tab, only there when logging is on. Settings has a Logging section: on or off, start with the engine or by hand, readings a second, and which readings to record. The setup wizard has a Logs step.
+- Moments list: warnings and marks from the card. Opening one fetches only 10 seconds before to 20 seconds after, instead of the whole log.
+- The old viewer is back from the archive, reworked: graph, zoom, play with a gauge face, save as spreadsheet. No GPS, maps or laps. Zoomed out it draws the highest and lowest of each step, so short spikes still show.
+- Anything opened is kept on the phone and can be opened without the gauge (Saved logs on the start screen).
+- Mark button on Gauges and Logs while recording.
+- With gauge version 1.0 or older none of this shows, and the rest of the app is as before.
+- PC tested with a pretend gauge, including lost Bluetooth packets and dropouts. NOT tested with the real gauge, a real SD card, or on the phone. Real transfer speed not measured.
+- Logging settings belong to the gauge, not to each saved car.
+
+---
+
 # Three tabs, setup wizard and My cars (2026-12-25, branch feature/three-tabs, cache v33)
 - The app now follows the Bluetooth link. Not connected: one big Connect button and a demo link. Connected: Gauges, Keypad (only if switched on for this car) and Settings. A dropout greys Keypad and Settings out until the link is back.
 - Setup and Device are now one Settings page: My cars, Pages, Warnings, Display, Advanced. No Save button: each change is sent, read back and sent once more if the gauge did not keep it.
