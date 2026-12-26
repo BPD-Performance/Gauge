@@ -1,3 +1,11 @@
+# App v36 (2026-12-26, wording, branch feature/logger)
+
+- Gauges tab, Edit: "+ Screen" and "Remove screen" are now "+ Page" and "Remove page".
+- Keypad, Edit buttons: says there is room for 4 pages and that the next one appears once the last is used.
+- PC tested with a pretend gauge. NOT tested on the phone.
+
+---
+
 # App v35, more (2026-12-26, keypad pages, branch feature/logger)
 
 - Keypad, Edit buttons: four spots for each keypad page. One empty page is always offered, up to four.

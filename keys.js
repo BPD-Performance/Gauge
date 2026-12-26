@@ -97,7 +97,7 @@ const Keys = (() => {
     $("kpSpots").hidden = !edit;
     if (edit) {
       const last = kp.s.reduce((m, v, i) => v ? Math.floor(i / PER) : m, -1), show = Math.min(PADS, last + 2);       // pages in use and one empty one to fill
-      $("kpSpots").innerHTML = `<h2>On the gauge</h2><p class="lead">Swipe up on the gauge to open its keypad. Each page has four buttons: pick what goes where. An empty page is not shown.</p>` +
+      $("kpSpots").innerHTML = `<h2>On the gauge</h2><p class="lead">Swipe up on the gauge to open its keypad. There is room for 4 pages of 4 buttons. Use the last page here and the next one appears. Empty pages are not shown on the gauge.</p>` +
         Array.from({ length: show }, (_, p) => `<h3>Page ${p + 1}</h3><div class="grid">` + SPOTS.map((t, i) => sel("kpS" + (p * PER + i), t, [[0, "Empty"], ...kp.n.map((n, k) => [k + 1, n ? `${esc(n)} (${k + 1})` : "Button " + (k + 1)]), [LOG, "Log"]])).join("") + `</div>`).join("") + `<p id="kpMsg" role="status"></p>`;
       Array.from({ length: show * PER }).forEach((_, i) => { const e = $("kpS" + i); e.value = kp.s[i]; e.onchange = async () => {
         const s = kp.s.slice(); s[i] = +e.value;

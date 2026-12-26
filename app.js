@@ -553,7 +553,7 @@ const SIMPLE_BELOW = 270;                                        // faces smalle
 const minFace = () => MIN_FACE;
 const faceOpts = size => ({ clear: localStorage.getItem("faceStyle") === "clear", simple: size < SIMPLE_BELOW });
 let gaugeTab = true, editMode = false, faceSizePx = 300;
-// A "screen" is a group of gauges that share the display. Each gauge on it shows one gauge page (Boost, IAT ...).
+// A "screen" (called a page in the app) is a group of gauges that share the display. Each gauge on it shows one gauge page (Boost, IAT ...).
 // Saved as an array of screens. An older flat list (gaugeTiles) becomes screen 1, split later if too many fit.
 let screens = JSON.parse(localStorage.getItem("gaugeScreens") || "null"), needSplit = false;
 if (!Array.isArray(screens) || !screens.length || !screens.every(s => Array.isArray(s) && s.length)) {
@@ -641,7 +641,7 @@ function layoutFaces() {
 function drawScreenBar() {
   const n = screens.length, box = $("gDots");
   box.hidden = n < 2;
-  box.setAttribute("aria-label", `Screen ${curScreen + 1} of ${n}`);
+  box.setAttribute("aria-label", `Page ${curScreen + 1} of ${n}`);
   box.innerHTML = screens.map((_, i) => `<i class="dot${i === curScreen ? " on" : ""}"></i>`).join("");
   $("gAdd").hidden = $("gAddScreen").hidden = $("gDelScreen").hidden = !editMode;
   $("gDelScreen").disabled = n < 2;
@@ -671,7 +671,7 @@ function buildFaces() {
     ed.innerHTML = `<select aria-label="Page for gauge ${i + 1}">${allowed.map(p => `<option value="${p}" ${p === type ? "selected" : ""}>${PAGES[p]}</option>`).join("")}</select>
       <button class="btn ghost" type="button" aria-label="Remove gauge ${i + 1}">X</button>`;
     ed.querySelector("select").onchange = e => { tiles[i] = +e.target.value; saveTiles(); };
-    ed.querySelector("button").onclick = () => { if (tiles.length > 1) { tiles.splice(i, 1); saveTiles(); buildFaces(); } };   // use "Remove screen" to drop the last gauge of a screen
+    ed.querySelector("button").onclick = () => { if (tiles.length > 1) { tiles.splice(i, 1); saveTiles(); buildFaces(); } };   // use "Remove page" to drop the last gauge of a screen
     wrap.appendChild(ed);
     $("faces").appendChild(wrap);
     const el = { wrap, cv, ctx: cv.getContext("2d") };
@@ -715,7 +715,7 @@ $("gAdd").onclick = () => {
 $("gAddScreen").onclick = () => { screens.splice(curScreen + 1, 0, [nextPage()]); goScreen(curScreen + 1); };
 $("gDelScreen").onclick = () => {
   if (screens.length < 2) return;
-  if (!confirm(`Remove screen ${curScreen + 1} and its ${tiles.length} gauge${tiles.length > 1 ? "s" : ""}?`)) return;
+  if (!confirm(`Remove page ${curScreen + 1} and its ${tiles.length} gauge${tiles.length > 1 ? "s" : ""}?`)) return;
   screens.splice(curScreen, 1);
   goScreen(Math.min(curScreen, screens.length - 1));
 };
