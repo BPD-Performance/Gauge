@@ -1,3 +1,13 @@
+# App v39 (2026-12-26, keyboard, branch feature/logger)
+
+- The user tapped a number box and the page moved when the keyboard opened. Now the page gets shorter to fit above the keyboard, and the box being typed in stays in view with its label. Pop-ups too.
+- The tab bar hides while the keyboard is up.
+- The screen fit (desktop site mode) ignores the keyboard, or it could take the shorter page for a turned phone.
+- Needs Chrome 108 or newer on Android. Older ones still move the page their own way.
+- PC tested with a pretend keyboard: all 29 number boxes on three screen layouts, plus the earlier checks. NOT tested on the phone.
+
+---
+
 # App v38 (2026-12-26, shorter hold and logging list, branch feature/logger)
 
 - Keypad hold is 0.6 seconds instead of 1. The gauge's own buttons need firmware 1.1-beta4 for the same.

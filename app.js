@@ -12,8 +12,13 @@ const enc = new TextEncoder(), dec = new TextDecoder();
 // Chrome's "Desktop site" mode ignores our phone layout and lays the page out about 980 px wide, so everything comes
 // out tiny. A web page can't switch that mode off, so when a touch screen is given a page much wider than the screen
 // itself, the whole app is enlarged to match. Everywhere else fitZoom stays 1 and nothing changes.
-let fitZoom = 1;
+let fitZoom = 1, fitW = 0, fitH = 0;
+// The phone's keyboard makes the page shorter (interactive-widget in index.html). That is not a new screen size.
+const typing = () => { const e = document.activeElement; return e && e.matches("input:not([type=checkbox]):not([type=radio]):not([type=range]),textarea") ? e : null; };
+const keyboardUp = () => !!typing() && window.innerWidth === fitW && window.innerHeight < fitH * .8;
 function fitScreen() {
+  if (keyboardUp()) return;
+  fitW = window.innerWidth; fitH = window.innerHeight;
   const root = document.documentElement;
   const touch = navigator.maxTouchPoints > 0 && (matchMedia("(pointer: coarse)").matches || Math.min(screen.width, screen.height) < 600);
   if (!("currentCSSZoom" in root) || !touch) return;
@@ -32,6 +37,20 @@ window.addEventListener("resize", () => {          // added first, so it runs be
   clearTimeout(fitTimer);                          // while rotating, the screen size can arrive late: check again once it settles
   fitTimer = setTimeout(() => { fitScreen(); layoutFaces(); }, 300);
 });
+
+// ---------------- Keyboard ----------------
+// Keep the box being typed in on screen, between the top bar and the keyboard. The tab bar makes room while typing.
+function keepInView() {
+  const e = typing(), up = keyboardUp();
+  document.body.classList.toggle("kb", up);
+  if (!e || !up) return;
+  const r = e.getBoundingClientRect(), v = window.visualViewport, end = v ? v.offsetTop + v.height : window.innerHeight;
+  const top = e.closest(".mdl") ? 0 : $("msg").getBoundingClientRect().height + document.querySelector("header").getBoundingClientRect().bottom;
+  if (r.top - 24 * fitZoom < top || r.bottom + 12 * fitZoom > end) e.scrollIntoView({ block: "center" });      // 24: its label
+}
+window.addEventListener("resize", () => { keepInView(); setTimeout(keepInView, 350); });
+document.addEventListener("focusin", () => setTimeout(keepInView, 50));      // on to the next box with the keyboard already up
+document.addEventListener("focusout", () => setTimeout(keepInView, 50));
 
 let dev = null, rxC = null, connected = false, userDisconnect = false, retryMs = 2000;
 let S = null;                                   // gauge settings (this phone's copy of the car until the gauge has sent its own)
