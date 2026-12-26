@@ -52,9 +52,9 @@ const Keys = (() => {
   }
 
   // ---------- pressing ----------
+  const buzz = () => { if (navigator.vibrate) navigator.vibrate(60); };         // only once the gauge has taken it
   async function press(b) {
-    if (navigator.vibrate) navigator.vibrate(30);
-    try { await ask(isHeld(b) ? { cmd: "hold", btn: b, on: 0 } : kp.t[b - 1] ? { cmd: "hold", btn: b, on: 1 } : { cmd: "key", btn: b }); }
+    try { await ask(isHeld(b) ? { cmd: "hold", btn: b, on: 0 } : kp.t[b - 1] ? { cmd: "hold", btn: b, on: 1 } : { cmd: "key", btn: b }); buzz(); }
     catch (e) { say(e.message); }
   }
   const logOk = () => !!(gaugeStatus.log & 1);
@@ -67,8 +67,7 @@ const Keys = (() => {
   const spotReady = i => at(i) === LOG ? logOk() : at(i) > 0;
   async function pressSpot(i) {                    // a spot on the keypad face in the Gauges tab
     if (at(i) !== LOG) return press(at(i));
-    if (navigator.vibrate) navigator.vibrate(30);
-    try { await ask({ cmd: "log", on: gaugeStatus.log & 2 ? 0 : 1 }); } catch (e) { say(e.message); }
+    try { await ask({ cmd: "log", on: gaugeStatus.log & 2 ? 0 : 1 }); buzz(); } catch (e) { say(e.message); }
   }
   // What the keypad face draws for each spot
   const title = () => pads().length > 1 ? `KEYPAD ${padNo() + 1}/${pads().length}` : "KEYPAD";
@@ -77,11 +76,18 @@ const Keys = (() => {
 
   // ---------- the Keypad tab ----------
   function holdToPress(el, fire) {
-    let timer = 0, x = 0, y = 0;
+    let timer = 0, x = 0, y = 0, slide = false;
+    // Android buzzes by itself after about half a second, which feels like the press is done. Stopping the touch here stops
+    // that, but also normal scrolling, so a finger that slides off scrolls the page below.
+    el.addEventListener("touchstart", e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
     const stop = () => { clearTimeout(timer); timer = 0; el.classList.remove("holding"); };
     const start = () => { stop(); el.classList.add("holding"); timer = setTimeout(() => { stop(); el.classList.add("fired"); setTimeout(() => el.classList.remove("fired"), 250); fire(); }, HOLD_MS); };
-    el.onpointerdown = e => { if (!e.isPrimary || e.button) return; x = e.clientX; y = e.clientY; start(); };
-    el.onpointermove = e => { if (timer && Math.hypot(e.clientX - x, e.clientY - y) > 14) stop(); };
+    el.onpointerdown = e => { if (!e.isPrimary || e.button) return; x = e.clientX; y = e.clientY; slide = false; start(); };
+    el.onpointermove = e => {
+      if (!e.isPrimary) return;
+      if (timer && Math.hypot(e.clientX - x, e.clientY - y) > 14) { stop(); slide = e.pointerType === "touch"; }
+      if (slide) { window.scrollBy(0, y - e.clientY); y = e.clientY; }
+    };
     el.onpointerup = el.onpointerleave = el.onpointercancel = el.onblur = stop;
     el.onkeydown = e => { if ((e.key === "Enter" || e.key === " ") && !e.repeat) start(); };
     el.onkeyup = stop;
@@ -93,7 +99,7 @@ const Keys = (() => {
     box.classList.toggle("editing", edit);
     box.innerHTML = kp.n.map((n, i) => `<button class="key" type="button" data-b="${i + 1}"><b>${esc(n) || i + 1}</b><small>${n ? "Button " + (i + 1) : ""}${kp.t[i] ? (n ? ", " : "") + "on/off" : ""}</small></button>`).join("");
     box.querySelectorAll(".key").forEach(k => { const b = +k.dataset.b; if (edit) k.onclick = () => editButton(b); else holdToPress(k, () => press(b)); });
-    $("kpHelp").textContent = edit ? "Tap a button to name it. Use the same button number in your ECU software." : "Hold a button for 1 second to press it.";
+    $("kpHelp").textContent = edit ? "Tap a button to name it. Use the same button number in your ECU software." : "Hold a button for 1 second. It buzzes once when it is pressed.";
     $("kpSpots").hidden = !edit;
     if (edit) {
       const last = kp.s.reduce((m, v, i) => v ? Math.floor(i / PER) : m, -1), show = Math.min(PADS, last + 2);       // pages in use and one empty one to fill

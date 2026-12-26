@@ -1,3 +1,13 @@
+# App v37 (2026-12-26, one buzz and quicker reconnecting, branch feature/logger)
+
+- Keypad: one buzz only, once the gauge has taken the press. Android's own long-press buzz came at about half a second and felt like the press was done, so people let go too early. The touch is now stopped before Android sees a long press. Sliding off a button still scrolls the page.
+- Keypad: Full screen and Edit buttons / Done stay under the header while scrolling.
+- Coming back after minimising: an attempt that got stuck while away is started again at once (was up to 20 seconds), and a dead link is noticed after 2 seconds instead of 3.
+- Known gap: Android can still cut Bluetooth while the app is minimised. The app can only reconnect when it is opened again.
+- PC tested with a pretend gauge. NOT tested on the phone: a PC cannot show Android's own buzz, so check that it is gone.
+
+---
+
 # App v36 (2026-12-26, wording, branch feature/logger)
 
 - Gauges tab, Edit: "+ Screen" and "Remove screen" are now "+ Page" and "Remove page".

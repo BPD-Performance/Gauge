@@ -239,16 +239,20 @@ async function tryReconnect() {
   try { await openLink(); }
   catch {
     if (userDisconnect) { setState("Not connected", false); return; }
-    retryMs = Math.min(retryMs * 1.5, 10000); setState("Reconnecting…", false); retryLater();
+    retryMs = restart ? 500 : Math.min(retryMs * 1.5, 10000); restart = false; setState("Reconnecting…", false); retryLater();
   }
 }
 
 // Android can cut or freeze Bluetooth while the app is minimised. On coming back, reconnect at once instead of
 // waiting for the next retry, and check that a link that still looks connected really brings data.
-let resumeTimer = 0;
+let resumeTimer = 0, restart = false;
 async function onResume() {
   clearTimeout(resumeTimer);
-  if (document.hidden || userDisconnect || !dev || linking) return;
+  if (document.hidden || userDisconnect || !dev) return;
+  if (linking) {                                   // an attempt from while we were away can be stuck for a long time: start a new one
+    if (hadLink && abortLink) { restart = true; abortLink(new Error("started again")); }      // never during a first connection, where Android asks for the PIN
+    return;
+  }
   if (connected) {
     const back = performance.now(), link = linkNo;
     resumeTimer = setTimeout(() => {
@@ -256,8 +260,8 @@ async function onResume() {
       clearLink("the connection had stopped"); diagWarns = []; settingsOk = false;
       setState("Reconnecting…", false);
       try { dev.gatt.disconnect(); } catch {}
-      retryMs = 2000; retryLater();
-    }, 3000);
+      retryMs = 500; retryLater();
+    }, 2000);
     return;
   }
   retryMs = 2000;
@@ -686,6 +690,7 @@ function attachFaceInput(cv, i) {                 // hold 1 s = keypad button, h
   const stop = () => { clearTimeout(holdTimer); GaugeView.holdSpot(-1); };
   const pt = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * 480 / r.width, (e.clientY - r.top) * 480 / r.height]; };
   const TAP = 15;                                 // more movement than this is not a tap or a hold
+  cv.addEventListener("touchstart", e => { if (e.cancelable) e.preventDefault(); }, { passive: false });   // no Android long-press buzz: it comes before the hold is done
   cv.onpointerdown = e => {
     [x0, y0] = pt(e); held = false; moved = !e.isPrimary || !!e.button;
     stop();

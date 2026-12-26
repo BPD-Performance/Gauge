@@ -45,6 +45,7 @@ input,select{width:100%;font:15px var(--dot);color:var(--amber);background:var(-
 input::placeholder{color:var(--amber2)}
 input:focus,select:focus,button:focus-visible{outline:3px solid var(--pink);outline-offset:1px}
 .list{background:var(--bg);border:2px solid var(--amber);margin-top:10px}
+.kfull{position:sticky;top:60px;z-index:6;background:var(--bg);margin-top:0;padding:12px 0 10px}
 .keypad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .key{min-height:72px;border:2px solid var(--amber);background:var(--bg);font:14px var(--dot);color:var(--amber);padding:6px;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;border-radius:0;position:relative;overflow:hidden;overflow-wrap:anywhere}
 .key b{display:block;font-weight:400}
@@ -107,7 +108,7 @@ body.gaugeMode main{padding-bottom:0}
 section{position:relative}
 #tab-keypad:fullscreen{background:var(--bg);padding:10px;overflow:hidden;display:flex;flex-direction:column}
 #tab-keypad:fullscreen h2,#tab-keypad:fullscreen .lead,#tab-keypad:fullscreen #kpEdit,#tab-keypad:fullscreen #kpSpots{display:none}
-#tab-keypad:fullscreen .kfull{margin:0 0 8px}
+#tab-keypad:fullscreen .kfull{margin:0 0 8px;padding:0}
 #tab-keypad:fullscreen .keypad{flex:1;grid-template-columns:repeat(3,1fr);grid-auto-rows:1fr}
 #tab-keypad:fullscreen .key{min-height:0;font-size:clamp(14px,calc(3.2vh / var(--fit,1)),28px)}
 @media (orientation:landscape){#tab-keypad:fullscreen .keypad{grid-template-columns:repeat(5,1fr)}}
