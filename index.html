@@ -46,11 +46,15 @@ input::placeholder{color:var(--amber2)}
 input:focus,select:focus,button:focus-visible{outline:3px solid var(--pink);outline-offset:1px}
 .list{background:var(--bg);border:2px solid var(--amber);margin-top:10px}
 .keypad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
-.key{min-height:72px;border:2px solid var(--amber);background:var(--bg);font:14px var(--dot);color:var(--amber);padding:6px;touch-action:manipulation;user-select:none;border-radius:0}
+.key{min-height:72px;border:2px solid var(--amber);background:var(--bg);font:14px var(--dot);color:var(--amber);padding:6px;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;border-radius:0;position:relative;overflow:hidden;overflow-wrap:anywhere}
+.key b{display:block;font-weight:400}
+.key::after{content:"";position:absolute;left:0;bottom:0;height:8px;width:0;background:var(--pink)}
+.key.holding::after{width:100%;transition:width 1s linear}
+.key.fired{background:var(--pink);color:#fff}
+.keypad.editing .key{border-style:dashed}
 .key small{display:block;color:var(--amber2);font-size:11px}
 .key.held{background:var(--amber);color:var(--bg)}
 .key.held small{color:var(--bg)}
-.key:active{background:var(--dim)}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 label{display:block;font:12px var(--dot);color:var(--amber2);margin-bottom:4px}
@@ -59,6 +63,8 @@ label{display:block;font:12px var(--dot);color:var(--amber2);margin-bottom:4px}
 .card.alarm{border-color:var(--warn)}
 .chk{display:flex;gap:10px;align-items:center}
 input[type=checkbox]{appearance:none;-webkit-appearance:none;display:inline-block;flex:none;width:23px;height:23px;min-height:0;margin:0;padding:0;border:2px solid var(--amber);border-radius:0;background-color:var(--bg);background-position:center;background-size:15px 15px;background-repeat:no-repeat;vertical-align:-6px;cursor:pointer}
+input[type=radio]{appearance:none;-webkit-appearance:none;flex:none;width:23px;height:23px;min-height:0;margin:0;padding:0;border:2px solid var(--amber);border-radius:50%;background:var(--bg)}
+input[type=radio]:checked{background:radial-gradient(var(--pink) 45%,var(--bg) 50%)}
 input[type=checkbox]:checked{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='15' height='15' shape-rendering='crispEdges'%3E%3Cg fill='%23ED008C'%3E%3Crect x='12' y='3' width='3' height='3'/%3E%3Crect x='9' y='6' width='3' height='3'/%3E%3Crect x='0' y='9' width='3' height='3'/%3E%3Crect x='6' y='9' width='3' height='3'/%3E%3Crect x='3' y='12' width='3' height='3'/%3E%3C/g%3E%3C/svg%3E")}
 .sm{font:11px var(--dot);color:var(--amber2)}
 .btn.red{border-color:var(--warn);color:var(--warn)}
@@ -100,7 +106,7 @@ body.gaugeMode main{padding-bottom:0}
 #tab-gauge:fullscreen{background:var(--bg);padding:10px;height:calc(100vh / var(--fit,1)) !important}
 section{position:relative}
 #tab-keypad:fullscreen{background:var(--bg);padding:10px;overflow:hidden;display:flex;flex-direction:column}
-#tab-keypad:fullscreen h2,#tab-keypad:fullscreen .lead,#tab-keypad:fullscreen #renameBtn{display:none}
+#tab-keypad:fullscreen h2,#tab-keypad:fullscreen .lead,#tab-keypad:fullscreen #kpEdit,#tab-keypad:fullscreen #kpSpots{display:none}
 #tab-keypad:fullscreen .kfull{margin:0 0 8px}
 #tab-keypad:fullscreen .keypad{flex:1;grid-template-columns:repeat(3,1fr);grid-auto-rows:1fr}
 #tab-keypad:fullscreen .key{min-height:0;font-size:clamp(14px,calc(3.2vh / var(--fit,1)),28px)}
@@ -147,7 +153,7 @@ section[inert]{opacity:.35}
 #vRead{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:6px;font:11px var(--dot);margin:8px 0}#vRead b{display:block;font:17px var(--dot)}
 #vCv{display:block;width:100%;height:320px;border:2px solid var(--line);touch-action:none}
 .vbar{display:flex;gap:8px;align-items:center;margin:10px 0}.vbar .btn{font-size:13px;padding:0 14px}#vTime{margin-left:auto;font:15px var(--dot)}
-#vFace{max-width:320px;margin:12px auto}
+.how{margin:0;padding-left:20px;color:var(--amber2);font-size:.95rem}.how li{margin:0 0 8px}
 /* Settings and wizard */
 #carLine{font:18px var(--dot);margin:4px 0 0}
 #msg{position:sticky;top:60px;z-index:5;background:var(--bg);margin:4px 0;padding:4px 0}
@@ -156,6 +162,8 @@ section[inert]{opacity:.35}
 .ck2.big{min-height:48px;font-size:15px;gap:12px}
 .warnRow{border-bottom:1px solid var(--line)}.warnRow:last-child{border-bottom:0}
 .pg{padding:8px 0}.pg label{margin:0;font-size:14px;color:var(--amber);padding:12px 0}
+.swp{margin-left:auto;font:12px var(--dot);color:var(--amber2)}
+.secbody .pgOff{margin:14px 0 0;font:12px var(--dot)}
 .pr .btn{min-height:44px;padding:0 12px}
 details.sub>summary{font:14px var(--dot);min-height:48px;display:flex;align-items:center;cursor:pointer;text-decoration:underline}
 .mdl p.err{color:var(--warn);min-height:1.5em;margin:0}
@@ -194,10 +202,11 @@ details.sub>summary{font:14px var(--dot);min-height:48px;display:flex;align-item
 </section>
 
 <section id="tab-keypad" hidden>
- <div class="actions kfull"><button class="btn" id="kpFull" type="button">Full screen</button></div>
- <div class="status" id="trimChips"></div>
+ <div class="actions kfull"><button class="btn" id="kpFull" type="button">Full screen</button><button class="btn ghost" id="kpEdit" type="button">Edit buttons</button></div>
+ <div class="status"><span class="chip" id="kpChip"></span></div>
+ <p class="lead" id="kpHelp"></p>
  <div class="keypad" id="keypad"></div>
- <p class="lead">Tap to press. Hold for 1 second to keep a button on; tap it again to turn it off.</p>
+ <div id="kpSpots" hidden></div>
 </section>
 
 <section id="tab-logs" hidden>
@@ -220,5 +229,6 @@ details.sub>summary{font:14px var(--dot);min-height:48px;display:flex;align-item
 <script src="demo.js"></script>
 <script src="cars.js"></script>
 <script src="logs.js"></script>
+<script src="keys.js"></script>
 <script src="app.js"></script>
 </body></html>

@@ -52,11 +52,13 @@ const Cars = (() => {
     const same = id === activeId, c = cars[id] || (cars[id] = { id, name: "My car" });
     if (name) c.name = name;
     c.settings = clone(settings); c.lastConnected = Date.now();
+    if (Keys.supported()) c.keys = Keys.now;            // what the gauge's keypad buttons are called in this car
     activeId = id; persist();
     if (!same || !c.screens) loadScreens(c.screens);
   }
   function store(settings) { const c = active(); if (c) { c.settings = clone(settings); persist(); } }
   function saveScreens(list) { const c = active(); if (c) { c.screens = clone(list); persist(); } }
+  function saveKeys(k) { const c = active(); if (c) { c.keys = k; persist(); } }
   async function tellGauge(id, name, state) {            // which car is on the gauge now
     if (gaugeInfo && gaugeInfo.setup === undefined) return;   // older firmware does not store it
     const r = await cmd({ cmd: "setupset", state, pid: id, pname: name });
@@ -89,6 +91,7 @@ const Cars = (() => {
     const c = cars[id];
     await flushSave();
     const got = await pushSettings(cleaned(c.settings));
+    await Keys.push(c.keys);
     await tellGauge(id, c.name, 2);
     S = got; use(id, c.name, got); settingsChanged();
   }
@@ -141,6 +144,7 @@ const Cars = (() => {
       if (n.tachmax <= n.w_shift) n.tachmax = Math.min(10000, Math.ceil((n.w_shift + 500) / 1000) * 1000);   // the dial must reach the redline
       if (logs) await Logs.wizSave(logs, fresh);
       const got = await pushSettings(n), id = fresh || !activeId ? newId() : activeId, name = w.name || "My car";
+      if (fresh) await Keys.push(null);                  // a new car starts with blank keypad buttons
       await tellGauge(id, name, 2);
       const before = S.on;
       S = got; use(id, name, got);
@@ -193,5 +197,5 @@ const Cars = (() => {
     };
   }
 
-  return { modal, onConnect, wizard, render, active, store, saveScreens };
+  return { modal, onConnect, wizard, render, active, store, saveScreens, saveKeys };
 })();

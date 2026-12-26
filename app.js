@@ -43,6 +43,7 @@ let diagWarns = [];                             // active warnings from the gaug
 // ---------------- Command channel ----------------
 let lineBuf = "", waiters = [], chain = Promise.resolve();
 
+let lastRx = 0;                                   // when live data (or part of a log) last arrived
 function onTx(e) {
   lineBuf += dec.decode(e.target.value);
   let i;
@@ -92,6 +93,7 @@ function cmd(obj, { linkUp = false, writeMs = WRITE_WAIT } = {}) {
 // ---------------- Live data ----------------
 function onLive(e) {
   const v = e.target.value, n = v.byteLength, now = performance.now();
+  lastRx = now;
   const type = v.getUint8(0);
   if (type === 0x01) {
     for (let o = 2; o + 11 <= n; o += 11) {
@@ -136,7 +138,7 @@ $("linkMsg").onclick = () => linkMsg("");
 
 const STEP_WAIT = 20000;                          // longest wait for each connection step
 const PIN_WAIT = 60000;                           // first command: a new phone has to type the gauge's PIN here
-const PIN_HINT = "Waiting for the PIN. Swipe the gauge to its Setup page to see it, then type it in when Android asks. No PIN box? Check your notifications.";
+const PIN_HINT = "Waiting for the PIN. Swipe down on the gauge, then left until it shows Setup, and type it in when Android asks. No PIN box? Check your notifications.";
 const pause = ms => new Promise(r => setTimeout(r, ms));
 let endMsg = "";                                  // why the app itself is about to disconnect
 let settingsOk = false, hadLink = false;          // settings have arrived on this connection / a connection was up and may come back
@@ -241,6 +243,29 @@ async function tryReconnect() {
   }
 }
 
+// Android can cut or freeze Bluetooth while the app is minimised. On coming back, reconnect at once instead of
+// waiting for the next retry, and check that a link that still looks connected really brings data.
+let resumeTimer = 0;
+async function onResume() {
+  clearTimeout(resumeTimer);
+  if (document.hidden || userDisconnect || !dev || linking) return;
+  if (connected) {
+    const back = performance.now(), link = linkNo;
+    resumeTimer = setTimeout(() => {
+      if (document.hidden || !connected || link !== linkNo || lastRx > back) return;
+      clearLink("the connection had stopped"); diagWarns = []; settingsOk = false;
+      setState("Reconnecting…", false);
+      try { dev.gatt.disconnect(); } catch {}
+      retryMs = 2000; retryLater();
+    }, 3000);
+    return;
+  }
+  retryMs = 2000;
+  if (hadLink) { tryReconnect(); return; }
+  try { await openLink(); } catch { setState("Not connected", false); }   // opened before the gauge was on
+}
+document.addEventListener("visibilitychange", onResume);
+
 // Stop connecting or reconnecting (tapping the button while it says Connecting)
 function stopLinking() {
   userDisconnect = true; clearTimeout(retryTimer);
@@ -256,7 +281,7 @@ async function pairSteps() {
   pairStepsOpen = true;
   const go = await Cars.modal((box, close) => {
     box.innerHTML = `<h3>First time on this phone</h3>
-      <ol class="psteps"><li>Swipe the <b>gauge</b> to its <b>Setup</b> page. It shows a 6-digit PIN.</li>
+      <ol class="psteps"><li>Swipe <b>down</b> on the <b>gauge</b>, then <b>left</b> until it shows <b>Setup</b>. There is a 6-digit PIN on it.</li>
       <li>Pick the gauge from the list, then tap <b>Allow</b> or <b>Pair</b> when Android asks.</li>
       <li><b>Type in the PIN.</b> If no PIN box appears, pull down your notifications and tap the pairing request.</li></ol>
       <div class="actions"><button class="btn" id="psGo" type="button">I can see the PIN</button><button class="btn ghost" id="psNo" type="button">Cancel</button></div>`;
@@ -333,56 +358,11 @@ function channelValue(key) {
 }
 const findKey = (id, name) => (H.find(c => c.id === id && c.name === name) || {}).key;
 
-// ---------------- Keypad tab ----------------
-let keyLabels = JSON.parse(localStorage.getItem("keyLabels") || "null") ||
-  Object.fromEntries(Array.from({ length: 15 }, (_, i) => [i + 1, i === 0 ? "Boost +" : i === 1 ? "Boost −" : i === 2 ? "Rot idle" : `Button ${i + 1}`]));
-let renameMode = false;
-
-function buildKeypad() {
-  $("keypad").innerHTML = Array.from({ length: 15 }, (_, i) =>
-    `<button class="key" type="button" data-b="${i + 1}">${keyLabels[i + 1]}<small>Button ${i + 1}</small></button>`).join("") +
-    `<button class="btn ghost" type="button" id="renameBtn" style="grid-column:1/-1">${renameMode ? "Done renaming" : "Rename buttons"}</button>`;
-  $("renameBtn").onclick = () => { renameMode = !renameMode; buildKeypad(); };
-  document.querySelectorAll(".key").forEach(k => {
-    const b = +k.dataset.b;
-    let timer = null, long = false;
-    k.onpointerdown = () => {
-      if (renameMode) return;
-      long = false;
-      timer = setTimeout(async () => {          // held 1 s: latch on / off
-        long = true;
-        const on = !((gaugeStatus.held >> (b - 1)) & 1);
-        try { await cmd({ cmd: "hold", btn: b, on: on ? 1 : 0 }); } catch (e) { say(e.message); }
-      }, 1000);
-    };
-    const cancel = () => { clearTimeout(timer); timer = null; };
-    k.onpointerleave = cancel;
-    k.onpointerup = async () => {
-      if (renameMode) {
-        const n = prompt(`Name for button ${b}`, keyLabels[b]);
-        if (n) { keyLabels[b] = n; localStorage.setItem("keyLabels", JSON.stringify(keyLabels)); buildKeypad(); }
-        return;
-      }
-      if (!timer) return;
-      cancel();
-      if (long) return;
-      if ((gaugeStatus.held >> (b - 1)) & 1) { await cmd({ cmd: "hold", btn: b, on: 0 }).catch(e => say(e.message)); return; }
-      try { await cmd({ cmd: "key", btn: b }); } catch (e) { say(e.message); }
-    };
-  });
-}
-
-function refreshKeypad() {
-  document.querySelectorAll(".key").forEach(k => k.classList.toggle("held", !!((gaugeStatus.held >> (+k.dataset.b - 1)) & 1)));
-  const tp = channelValue(findKey(0x3E4, "Rotary trim pot 1")), tb = channelValue(findKey(0x372, "Target boost"));
-  $("trimChips").innerHTML = `<span class="chip">Trim position ${tp ? tp[0] : "--"}</span><span class="chip">Target boost ${tb ? tb.join(" ") : "--"}</span>`;
-}
-
 // ---------------- Settings tab ----------------
 // Every change is sent to the gauge straight away and read back, so what is on screen is what the gauge has.
 const PAGES = ["Boost", "Oil", "AFR", "RPM and speed", "Coolant", "Fuel pressure", "Intake air temp", "Monitor", "CAN keypad", "Alerts", "Lap timer", "Face"];
 const HIDDEN_PAGES = [10, 11];                    // still in the gauge firmware but not part of this version: always switched off
-const KEYPAD_PAGE = 8;
+const KEYPAD_PAGE = 8, ALERTS_PAGE = 9;
 const SHIFT_COLOURS = [["Amber", "#FFB000"], ["Red", "#FF3B1F"], ["BPD pink", "#ED008C"], ["Blue", "#2EC4FF"], ["Green", "#7CFF4F"], ["White", "#FFFFFF"]];
 const pTo = (k, u) => u == 0 ? k : u == 1 ? k / 100 : k / 6.894757, pFrom = (v, u) => u == 0 ? v : u == 1 ? v * 100 : v * 6.894757;
 const tTo = (c, u) => u == 1 ? c * 9 / 5 + 32 : c, tFrom = (v, u) => u == 1 ? (v - 32) * 5 / 9 : v;
@@ -471,8 +451,10 @@ async function loadSettings() {
   if (!r.ok) throw new Error(r.err || "no settings");
   S = r.settings;
   try { await Logs.load(); } catch (e) { if (link !== linkNo) return; }   // the app works without logging
+  await Keys.load();
   await Cars.onConnect(gaugeInfo, S);
   if (link !== linkNo) return;
+  await Keys.moveOld().catch(() => {});
   settingsOk = hadLink = true;
   settingsChanged();
   tidyGauge();
@@ -540,18 +522,23 @@ function renderSettings() {
 }
 
 function renderPages() {
-  const vis = S.order.filter(p => p < PAGES.length && !HIDDEN_PAGES.includes(p)), hid = S.order.filter(p => !vis.includes(p));
-  $("pagesBox").innerHTML = vis.map((p, i) => `<div class="pg"><input type="checkbox" id="pgOn${p}" data-on="${p}" ${S.on[p] ? "checked" : ""}>
-    <label for="pgOn${p}">${PAGES[p]}</label><button class="mv" type="button" data-mv="${i},-1" ${i == 0 ? "disabled" : ""} aria-label="Move ${PAGES[p]} earlier">↑</button>
-    <button class="mv" type="button" data-mv="${i},1" ${i == vis.length - 1 ? "disabled" : ""} aria-label="Move ${PAGES[p]} later">↓</button></div>`).join("");
+  // Pages that are on come first, in swiping order. Pages that are off sit below and have no arrows, so every tap makes a visible move.
+  const own = Keys.supported() ? [KEYPAD_PAGE, ALERTS_PAGE] : [];      // these have their own swipe on the gauge, so no place in the order
+  const all = S.order.filter(p => p < PAGES.length && !HIDDEN_PAGES.includes(p) && !own.includes(p)), vis = all.filter(p => S.on[p]), off = all.filter(p => !S.on[p]), hid = S.order.filter(p => !all.includes(p));
+  const row = (p, btns) => `<div class="pg"><input type="checkbox" id="pgOn${p}" data-on="${p}" ${S.on[p] ? "checked" : ""}><label for="pgOn${p}">${PAGES[p]}</label>${btns}</div>`;
+  $("pagesBox").innerHTML = vis.map((p, i) => row(p, `<button class="mv" type="button" data-mv="${i},-1" ${i == 0 ? "disabled" : ""} aria-label="Move ${PAGES[p]} earlier">↑</button>
+    <button class="mv" type="button" data-mv="${i},1" ${i == vis.length - 1 ? "disabled" : ""} aria-label="Move ${PAGES[p]} later">↓</button>`)).join("") +
+    (off.length ? `<p class="pgOff">Switched off</p>` + off.map(p => row(p, "")).join("") : "") +
+    (own.length ? `<p class="pgOff">Opened by a swipe up or down</p>` + own.map(p => row(p, `<span class="swp">${p === KEYPAD_PAGE ? "Swipe up" : "Swipe down"}</span>`)).join("") : "");
   $("pagesBox").querySelectorAll("[data-on]").forEach(c => c.onchange = () => {
     const p = +c.dataset.on, on = S.on.map((v, k) => HIDDEN_PAGES.includes(k) ? 0 : v); on[p] = c.checked ? 1 : 0;
-    if (!on.some(v => v)) { c.checked = true; note("The gauge needs at least one page."); return; }
-    save({ on });
+    if (own.includes(p)) { save({ on }); if (c.checked && p !== KEYPAD_PAGE && !screens.some(s => s.includes(p))) addToScreens(p); renderPages(); buildFaces(); showLink(); return; }
+    if (!on.some((v, k) => v && !own.includes(k))) { c.checked = true; note("The gauge needs at least one page."); return; }
+    save({ on, order: c.checked ? [...vis, p, ...off.filter(x => x !== p), ...hid] : [...vis.filter(x => x !== p), p, ...off, ...hid] });
     if (c.checked && p !== KEYPAD_PAGE && !screens.some(s => s.includes(p))) addToScreens(p);
-    buildFaces(); showLink();
+    renderPages(); buildFaces(); showLink();
   });
-  $("pagesBox").querySelectorAll("[data-mv]").forEach(b => b.onclick = () => { const [i, d] = b.dataset.mv.split(",").map(Number); [vis[i], vis[i + d]] = [vis[i + d], vis[i]]; save({ order: [...vis, ...hid] }); renderPages(); });
+  $("pagesBox").querySelectorAll("[data-mv]").forEach(b => b.onclick = () => { const [i, d] = b.dataset.mv.split(",").map(Number); [vis[i], vis[i + d]] = [vis[i + d], vis[i]]; save({ order: [...vis, ...off, ...hid] }); renderPages(); });
 }
 
 // ---------------- Gauge screen tab ----------------
@@ -694,27 +681,28 @@ function buildFaces() {
   layoutFaces();
 }
 
-function attachFaceInput(cv, i) {                 // tap = keypad buttons, hold 2 s = reset peak. Swipes are handled for the whole tab below
+function attachFaceInput(cv, i) {                 // hold 1 s = keypad button, hold 2 s = reset peak. Swipes are handled for the whole tab below
   let x0 = 0, y0 = 0, holdTimer = null, held = false, moved = false;
+  const stop = () => { clearTimeout(holdTimer); GaugeView.holdSpot(-1); };
   const pt = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * 480 / r.width, (e.clientY - r.top) * 480 / r.height]; };
   const TAP = 15;                                 // more movement than this is not a tap or a hold
   cv.onpointerdown = e => {
-    [x0, y0] = pt(e); held = false; moved = !e.isPrimary;
-    clearTimeout(holdTimer);
-    if (!moved) holdTimer = setTimeout(() => { held = true; GaugeView.resetPeak(tiles[i]); }, 2000);
+    [x0, y0] = pt(e); held = false; moved = !e.isPrimary || !!e.button;
+    stop();
+    if (moved) return;
+    const spot = tiles[i] === KEYPAD_PAGE ? GaugeView.spotAt(x0, y0) : -1;
+    if (tiles[i] !== KEYPAD_PAGE) holdTimer = setTimeout(() => { held = true; GaugeView.resetPeak(tiles[i]); }, 2000);
+    else if (spot >= 0 && Keys.spotReady(spot)) {
+      GaugeView.holdSpot(spot);
+      holdTimer = setTimeout(() => { held = true; GaugeView.fireSpot(spot); Keys.pressSpot(spot); }, Keys.HOLD_MS);
+    }
   };
   cv.onpointermove = e => {
     if (moved) return;
     const [x, y] = pt(e);
-    if (Math.abs(x - x0) >= TAP || Math.abs(y - y0) >= TAP) { moved = true; clearTimeout(holdTimer); }
+    if (Math.abs(x - x0) >= TAP || Math.abs(y - y0) >= TAP) { moved = true; stop(); }
   };
-  cv.onpointerup = e => {
-    clearTimeout(holdTimer);
-    if (held || moved) return;
-    const [x, y] = pt(e);
-    if (Math.abs(x - x0) < TAP && Math.abs(y - y0) < TAP) GaugeView.tap(tiles[i], x, y);
-  };
-  cv.onpointerleave = cv.onpointercancel = () => clearTimeout(holdTimer);
+  cv.onpointerup = cv.onpointerleave = cv.onpointercancel = stop;
 }
 
 // Add gauge is never greyed out: if this screen is full, the new gauge starts a new screen
@@ -740,9 +728,12 @@ const tabGauge = $("tab-gauge");
 const SWIPE = 50;                                  // px of sideways movement that counts as a swipe
 let swipeFrom = null;
 function stepScreen(d) {
-  const n = screens.length;
-  if (n < 2) return;
-  goScreen((curScreen + d + n) % n);
+  const n = screens.length, keys = () => tiles.includes(KEYPAD_PAGE);
+  if (!keys() || !Keys.turn(d)) {                  // the keypad's own pages come one after another, then the next screen
+    if (n < 2 && !keys()) return;
+    if (n > 1) goScreen((curScreen + d + n) % n);
+    if (keys()) Keys.enter(d);
+  }
   $("faces").style.setProperty("--from", d > 0 ? "40px" : "-40px");
   $("faces").classList.remove("slide"); void $("faces").offsetWidth; $("faces").classList.add("slide");
 }
@@ -846,6 +837,7 @@ function showLink() {
   gaugeTab = !start && curTab === "gauge";
   document.body.classList.toggle("gaugeMode", gaugeTab);
   $("carLine").textContent = (Cars.active() || {}).name || "";
+  if (curTab !== "keypad") Keys.stopEdit();
   if (gaugeTab) layoutFaces();
 }
 
@@ -864,7 +856,7 @@ function refreshScreen() {
   const src = Demo.running ? "DEMO: made-up numbers. Tap to leave" : connected && gaugeStatus.sim ? "SIMULATOR: made-up numbers" : "";
   if ($("srcBanner").textContent !== src) { $("srcBanner").textContent = src; $("srcBanner").hidden = !src; }
   if ($("simBtn")) $("simBtn").textContent = gaugeStatus.sim ? "Stop simulator" : "Start simulator";
-  refreshKeypad(); Logs.tickState();
+  Keys.refresh(); Logs.tickState();
 }
 
 // ---------------- Start-up ----------------
@@ -876,7 +868,7 @@ $("gMark").onclick = Logs.mark;
 Logs.loadSaved().then(showLink);
 $("srcBanner").onclick = () => { if (Demo.running && !document.fullscreenElement) { Demo.stop(); showLink(); } };
 if (Cars.active()) { S = JSON.parse(JSON.stringify(Cars.active().settings || null)); if (!Cars.active().screens) Cars.saveScreens(screens); }   // keep the layout made before cars had their own
-buildKeypad();
+Keys.start();
 buildFaces();
 showLink();
 setInterval(refreshScreen, 100);                  // 10 times a second

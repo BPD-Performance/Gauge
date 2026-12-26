@@ -1,3 +1,25 @@
+# App v35, more (2026-12-26, keypad pages, branch feature/logger)
+
+- Keypad, Edit buttons: four spots for each keypad page. One empty page is always offered, up to four.
+- Gauges tab: with several keypad pages, swiping goes through them one by one, then on to the next screen.
+- Pages: with gauge 1.1-beta3, CAN keypad and Alerts have no arrows, as they open with a swipe up or down on the gauge.
+- Pairing steps: swipe down, then left until it shows Setup. This also works on older gauge versions.
+- Logs: a gauge still set to With the engine by the first Logs version (v34 set that whenever Record logs was ticked or a car was added) is changed to When I tap Start, once for each phone. A choice made after that is kept.
+- PC tested with a pretend gauge. NOT tested on the phone or the real gauge.
+
+---
+
+# App v35 (2026-12-26, keypad and fixes, branch feature/logger)
+
+- Coming back to the app after minimising it: reconnects at once, and checks that a link that still says Connected really brings data (3 seconds without data = reconnect).
+- Pages: switched-off pages sit at the bottom without arrows, so every tap moves a page one visible place.
+- Keypad: hold for 1 second to press, here and on the keypad face. Edit buttons sets names, types and the gauge's four spots. They are kept on the gauge and with each car. Names typed into an older version are moved to the gauge once. No right click menu on a long hold.
+- Logs: records when Start is tapped by default (With the engine is still a choice). The gauge is gone from the viewer. New "How logs work" note.
+- With older gauge firmware the keypad keeps its fixed names and Edit buttons asks to update the gauge.
+- PC tested with a pretend gauge. NOT tested on the phone or the real gauge.
+
+---
+
 # App v34 (2026-12-26, Logs, branch feature/logger)
 
 - New Logs tab, only there when logging is on. Settings has a Logging section: on or off, start with the engine or by hand, readings a second, and which readings to record. The setup wizard has a Logs step.

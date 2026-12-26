@@ -138,17 +138,15 @@ const GaugeView = (() => {
   // A face draws from one data source. LIVE is what the gauge (or Demo mode) is sending right now.
   const newMem = () => ({ boostPk: null, iatPk: null, runSince: 0, idleSince: 0 });
   const liveMem = newMem();
-  // The log viewer draws from its own source, so a replay never mixes with live data. has(channel) = is it in this log?
-  const makeSource = () => ({ replay: true, frames: {}, status: { kmh: null, gear: null, held: 0, sim: 0, warn: 0, log: 0, t: 0 }, warns: [], mem: newMem(), has: () => false });
   const LIVE = { get frames() { return frames; }, get status() { return gaugeStatus; },
     get warns() { return diagWarns; }, mem: liveMem };
-  let cur = LIVE;
+  const cur = LIVE;
 
   // ---------------- Data ----------------
   const be16 = (d, o) => (d[o] << 8) | d[o + 1];
   function readData() {
     const now = performance.now(), gs = cur.status;
-    const fr = id => { const f = cur.frames[id]; return f && (cur.replay || now - f.t < 1000) ? f.data : null; };
+    const fr = id => { const f = cur.frames[id]; return f && now - f.t < 1000 ? f.data : null; };
     const a = fr(0x360), b = fr(0x361), c = fr(0x362), l = fr(0x368), t = fr(0x372), e = fr(0x3E0), e1 = fr(0x3E1), tl = fr(0x3E9);
     const baro = t ? be16(t, 6) / 10 : 101.3;
     const d = {
@@ -158,11 +156,9 @@ const GaugeView = (() => {
       batt: t ? be16(t, 0) / 10 : null, tgtBoost: t ? be16(t, 4) / 10 : null,
       clt: e ? be16(e, 0) / 10 - 273.15 : null, iat: e ? be16(e, 2) / 10 - 273.15 : null, oilT: e ? be16(e, 6) / 10 - 273.15 : null,
       eth: e1 ? be16(e1, 4) / 10 : null, tgtLam: tl ? be16(tl, 4) / 1000 : null,
-      kmh: gs.t && (cur.replay || now - gs.t < 2000) ? gs.kmh : null,
-      gear: gs.t && (cur.replay || now - gs.t < 2000) ? gs.gear : null,
+      kmh: gs.t && now - gs.t < 2000 ? gs.kmh : null,
+      gear: gs.t && now - gs.t < 2000 ? gs.gear : null,
     };
-    // A log may not have every reading: show those as missing, not as zero
-    if (cur.replay) Object.entries({ rpm: 0, boost: 1, tgtBoost: 2, lam: 3, tgtLam: 4, eth: 5, oilP: 6, oilT: 7, clt: 8, cltP: 9, fuelP: 10, duty: 11, iat: 12, batt: 13, tps: 14 }).forEach(([k, c]) => { if (!cur.has(c)) d[k] = null; });
     if (d.cltP !== null && d.cltP < -50) d.cltP = null;
     if (d.fuelP !== null && d.fuelP < -50) d.fuelP = null;
     if (d.lam !== null && (d.lam < 0.5 || d.lam > 2)) d.lam = null;
@@ -285,8 +281,7 @@ const GaugeView = (() => {
       case 8: {          // keypad
         s.mode = "keypad";
         s.tgt = d.tgtBoost === null ? "TGT --" : `TGT ${fmtP(d.tgtBoost, 2)} ${pUnit()}`;
-        s.idle = !!((gs.held >> 2) & 1);
-        s.log = !(gs.log & 1) ? 0 : (gs.log & 2) ? 2 : 1;
+        s.keys = Keys.spots(); s.title = Keys.title();
         break;
       }
       case 11: {         // face: reacts to the car (same rules as the gauge)
@@ -353,7 +348,8 @@ const GaugeView = (() => {
 
   // Keypad buttons (same 2 x 2 grid as the gauge)
   const KB = [[94, 210], [246, 210], [94, 312], [246, 312]], KB_W = 140, KB_H = 90;
-  let flashBtn = 0, flashUntil = 0;
+  const HOLD_STEPS = 10;                           // steps of the bar that fills while holding
+  let holding = -1, holdFrom = 0, flashAt = -1, flashUntil = 0;
 
   // Draw one page into ctx (a 480 x 480 canvas). Several canvases share the pixel buffer.
   // tile remembers what was last drawn on that canvas, so nothing is redrawn until it changes.
@@ -361,7 +357,6 @@ const GaugeView = (() => {
   // opts.simple: small face, so drop the dial numbers and bottom rows and keep the big number
   function render(type, ctx, tile, opts) {
     opts = opts || {};
-    cur = opts.src || LIVE;
     const d = readData(), mem = cur.mem;
     {
       if (d.boost !== null && (mem.boostPk === null || d.boost > mem.boostPk)) mem.boostPk = d.boost;
@@ -369,7 +364,10 @@ const GaugeView = (() => {
     }
     const s = buildPage(type, d);
     const now = performance.now();
-    s.pressed = now < flashUntil ? flashBtn : 0;
+    if (s.mode === "keypad") {
+      if (holding >= 0) { s.press = holding; s.fill = Math.min(HOLD_STEPS - 1, Math.floor((now - holdFrom) * HOLD_STEPS / Keys.HOLD_MS)); }
+      else if (now < flashUntil) { s.press = flashAt; s.fill = HOLD_STEPS; }
+    }
     s.rec = (cur.status.log & 2) && Math.floor(now / 600) % 2 === 0 ? 1 : 0;
     s.shift = st("w_shift_on") && (S && S.shift_show !== undefined ? S.shift_show : 1) && d.rpm !== null && d.rpm >= st("w_shift") && Math.floor(now / 80) % 2 === 0 ? 1 : 0;
     if (s.mode === "face") {
@@ -392,17 +390,19 @@ const GaugeView = (() => {
       s.mon.forEach((r, i) => { const y = gTitleY + TH + 34 + i * 40, c = r[3] ? C_WARN : C_LIT;
         drawText(r[0], 100, y, CELL_MED, C_LIT, 0); drawText(r[1], 322, y, CELL_MED, c, 2); drawText(r[2], 334, y + 3, CELL_LABEL, c, 0); });
     } else if (s.mode === "keypad") {
-      drawTitle("KEYPAD", false);
+      drawTitle(s.title, false);
       drawText(s.tgt, CX, gTitleY + TH + 26, CELL_MED, C_LIT, 1);
-      const pressed = s.pressed;
       KB.forEach(([x, y], b) => {
-        const spare = b === 3 && s.log === 0, on = (b === 2 && s.idle) || (b === 3 && s.log === 2) || pressed === b + 1, col = spare ? C_OFF : C_LIT;
-        if (on) fillRect(x, y, x + KB_W - 1, y + KB_H - 1, col); else outlineRect(x, y, KB_W, KB_H, 4, col, spare);
+        const k = s.keys[b]; if (!k) return;       // empty spot
+        const here = s.press === b, on = k.on || (here && s.fill >= HOLD_STEPS), col = k.off ? C_OFF : C_LIT;
+        if (on) fillRect(x, y, x + KB_W - 1, y + KB_H - 1, col); else outlineRect(x, y, KB_W, KB_H, 4, col, k.off);
         const tc = on ? C_BG : col, cx = x + KB_W / 2;
-        if (b < 2) { drawText("BOOST", cx, y + 28, CELL_SMALL, tc, 1); drawText(b ? "+" : "-", cx, y + 62, 4.5, tc, 1); }
-        else if (b === 2) { drawText("ROT IDLE", cx, y + 28, CELL_SMALL, tc, 1); drawText(s.idle ? "ON" : "OFF", cx, y + 62, CELL_MED, tc, 1); }
-        else { drawText("LOG", cx, y + 28, CELL_SMALL, tc, 1); drawText(s.log === 0 ? "--" : s.log === 2 ? "REC" : "OFF", cx, y + 62, CELL_MED, tc, 1); }
+        let cell = CELL_SMALL; while (cell > 2 && textW(k.name, cell) > KB_W - 12) cell -= 0.05;
+        if (k.kind === "press") drawText(k.name, cx, y + 45, cell, tc, 1);
+        else { drawText(k.name, cx, y + 28, cell, tc, 1); drawText(k.kind === "log" ? (k.off ? "--" : k.on ? "REC" : "OFF") : k.on ? "ON" : "OFF", cx, y + 60, CELL_MED, tc, 1); }
+        if (here && s.fill && s.fill < HOLD_STEPS) fillRect(x + 8, y + KB_H - 14, x + 8 + Math.floor((KB_W - 16) * s.fill / HOLD_STEPS) - 1, y + KB_H - 9, tc);
       });
+      if (!s.keys.some(k => k)) drawText("SET UP IN THE APP", CX, 290, CELL_SMALL, C_LIT, 1);
     } else if (s.mode === "face") {
       let [name, el, er, mo] = MOODS[s.mood];
       const col = s.mood === 6 ? C_WARN : C_LIT, alt = (s.z || 0) & 1;
@@ -436,21 +436,12 @@ const GaugeView = (() => {
     ctx.putImageData(img, 0, 0);
   }
 
-  // Tap on the keypad page sends the same keypad B buttons as the gauge (1 boost +, 2 boost -, 3 rotational idle)
-  function tap(type, x, y) {
-    if (type !== 8) return;                       //
-    for (let b = 0; b < 4; b++) {
-      const [bx, by] = KB[b];
-      if (x < bx || x >= bx + KB_W || y < by || y >= by + KB_H) continue;
-      flashBtn = b + 1; flashUntil = performance.now() + 150;
-      if (b === 0) cmd({ cmd: "key", btn: 2 }).catch(e => say(e.message));
-      if (b === 1) cmd({ cmd: "key", btn: 1 }).catch(e => say(e.message));
-      if (b === 2) cmd({ cmd: "hold", btn: 3, on: ((gaugeStatus.held >> 2) & 1) ? 0 : 1 }).catch(e => say(e.message));
-      if (b === 3 && (gaugeStatus.log & 1)) cmd({ cmd: "log", on: (gaugeStatus.log & 2) ? 0 : 1 }).catch(e => say(e.message));
-    }
-  }
+  // Keypad page: which spot is at x, y (0-3, -1 = none), and what is being held. The press itself is in keys.js.
+  const spotAt = (x, y) => KB.findIndex(([bx, by]) => x >= bx && x < bx + KB_W && y >= by && y < by + KB_H);
+  function holdSpot(i) { holding = i; holdFrom = performance.now(); }
+  function fireSpot(i) { holding = -1; flashAt = i; flashUntil = performance.now() + 250; }
 
   function resetPeak(type) { if (type === 0) liveMem.boostPk = null; if (type === 6) liveMem.iatPk = null; }
 
-  return { render, tap, resetPeak, makeSource };
+  return { render, spotAt, holdSpot, fireSpot, resetPeak };
 })();

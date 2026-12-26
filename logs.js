@@ -20,6 +20,7 @@ const Logs = (() => {
     ["Coolant pressure high", 9, [9, 8, 0]], ["Low fuel pressure", 10, [10, 1, 0]], ["Intake air hot", 12, [12, 1, 0]], ["Battery low", 13, [13, 0]], ["Injector duty high", 11, [11, 1, 0]]];
   const MARK = 15, NUM = 18, HDR = 32, NONE = -32768, OFF = 3, ALL = (1 << NUM) - 1, GPS = 1 << 18;
   const GROUPS = [["Boost and throttle", [1, 2, 14]], ["Mixture and fuel", [3, 4, 5, 10, 11]], ["Oil", [6, 7]], ["Temperatures and coolant pressure", [8, 9, 12]], ["Speed and gear", [15, 16]], ["Ignition and battery", [13, 17]]];
+  const HAND = { mode: 0, pre: 5, split: 20, full: 1 };                 // records when Start is tapped
   const AUTO = { mode: 2, st_rpm_on: 1, st_rpm: 400, st_spd_on: 0, st_tps_on: 0, st_bst_on: 0, sp_eng_on: 1, sp_eng: 10, sp_still_on: 0, pre: 5, split: 20, full: 1 };   // follows the engine
   const BEFORE = 10, AFTER = 20;                   // seconds fetched around a moment
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -120,6 +121,13 @@ const Logs = (() => {
     status = null; files = []; moments = []; more = false;
     if (!supported()) return;
     await loadStatus();
+    // The first Logs version set "With the engine" by itself. Change that to tapping Start, once. A choice made after this is kept.
+    if (!localStorage.getItem("logHand")) {
+      const auto = status.cfg.mode !== HAND.mode && status.cfg.mode !== OFF;
+      if (auto) await apply(HAND);
+      localStorage.setItem("logHand", "1");
+      if (auto) say("Logs now record when you tap Start.");
+    }
   }
   async function loadStatus() { const r = await cmd({ cmd: "logget" }); if (!r.ok) throw new Error(r.err || "no logging settings"); status = r.log; loadedAt = performance.now(); }
   async function apply(fields) {                   // change the logging settings, then check the gauge has them
@@ -170,6 +178,14 @@ const Logs = (() => {
   const list = (html, empty) => html ? `<div class="list">${html}</div>` : `<div class="empty">${empty}</div>`;
   const row = (attr, a, b, btns) => `<div class="lr"><button class="lopen" type="button" ${attr}><b>${a}</b><span>${b}</span></button>${btns}</div>`;
   const openBox = new Set();
+  const HOW = `<ul class="how"><li>The gauge records to its SD card, even when this app is closed.</li>
+    <li>Tap a moment or a full log to open it. It copies to this phone over Bluetooth, so stay close to the gauge.</li>
+    <li>Moments are short and quick to copy. Full logs take longer.</li>
+    <li>Once opened, it stays under Saved on this phone, and you can view it without the gauge.</li>
+    <li>A log that is still recording can be opened, but is not kept on the phone. Open it again once the recording has finished.</li>
+    <li>Save as spreadsheet makes a file you can share or open on a computer.</li>
+    <li>When the card is full, the oldest log on it is deleted. Copies on your phone stay.</li>
+    <li>Turn the gauge off before you put the SD card in or take it out. It only looks for the card when it starts.</li></ul>`;
 
   function render() {
     const box = $("logBody");
@@ -180,12 +196,12 @@ const Logs = (() => {
     box.innerHTML = (live && !st.sd ? `<div class="empty">There is no SD card in the gauge. Logs are kept on the card.</div>` : "") +
       (live && st.sd ? `<div class="recRow"><span id="recTxt"></span><button class="btn pink" id="lgMark" type="button">Mark</button><button class="btn ghost" id="lgRec" type="button"></button></div>
         <h2>Moments</h2>` + list(mine.map((m, i) => { const f = byNo[m.no]; return row(`data-mo="${i}"`, title(m), line([when(f.t0 && f.t0 + m.t / 1000, `${mmss(m.t / 1000)} into log ${m.no}`), worst(m), lasted(m), has.has(clipKey(f, m)) && "on this phone", m.sim && "simulator"]), ""); }).join(""),
-          "Nothing yet. A warning while recording shows up here. Tap Mark when something feels odd.") : "") +
+          "Nothing yet. Tap Start before you drive. Warnings while recording show up here, and you can tap Mark when something feels odd.") : "") +
       `<p id="logMsg" role="status">${esc(msg)}</p>` +
       (live && st.sd ? sub("full", "Full logs", `<p>${size(st.used)} used of ${size(st.total)} on the card. When it is full, the oldest log is deleted.</p>` +
         list(files.map((f, i) => row(`data-fi="${i}"`, when(f.t0, "Log " + logNo(f.n)), line([mmss(secsOf(f)), size(f.size), f.open && "recording now", has.has(f.n) && "on this phone", f.sim && "simulator"]), f.open ? "" : `<button class="btn ghost red" type="button" data-fd="${i}">Delete</button>`)).join(""), "No logs on the card.") +
         `<div class="actions">${more ? `<button class="btn ghost" id="lgOlder" type="button">Show older</button>` : ""}<button class="btn ghost" id="lgRefresh" type="button">Refresh</button>${files.length ? `<button class="btn ghost red" id="lgDelAll" type="button">Delete all</button>` : ""}</div>`) : "") +
-      (live ? sub("saved", "Saved on this phone", savedHtml()) : `<h2>Saved on this phone</h2>${savedHtml()}`);
+      (live ? sub("saved", "Saved on this phone", savedHtml()) : `<h2>Saved on this phone</h2>${savedHtml()}`) + sub("how", "How logs work", HOW);
     box.querySelectorAll("[data-lbox]").forEach(d => d.ontoggle = () => d.open ? openBox.add(d.dataset.lbox) : openBox.delete(d.dataset.lbox));
     const wire = (attr, fn) => box.querySelectorAll(`[data-${attr}]`).forEach(b => b.onclick = () => fn(+b.dataset[attr]));
     wire("mo", i => openMoment(mine[i], byNo[mine[i].no]));
@@ -245,31 +261,24 @@ const Logs = (() => {
 
   // ---------- viewer ----------
   let view = null, cur = 0, v0 = 0, v1 = 1, lanes = true, playing = false, lastT = 0, picked = [];
-  const src = GaugeView.makeSource(), face = {};   // the replay has its own data, so it never mixes with the live gauge
   function view_(rec) {
     let L; try { L = parse(rec); } catch (e) { tell("Could not open it: " + e.message + "."); return; }
     view = L; v0 = L.a; v1 = Math.max(L.b, L.a + 1); cur = rec.m ? Math.max(L.a, 0) : L.a;
     const first = rec.m && WARNS[rec.m.type] ? WARNS[rec.m.type][2] : [1, 0, 3, 14];
     picked = first.filter(id => L.ids.includes(id)); if (!picked.length) picked = L.ids.slice(0, 3);
-    const run = ch => { const a = L.data[ch]; let m = NaN; return a && a.map(v => { if (!isNaN(v) && !(m >= v)) m = v; return m; }); };
-    L.pkB = run(1); L.pkI = run(12);
-    const pages = allowedPages().filter(p => p !== KEYPAD_PAGE && p !== 9), like = { 0: 1, 1: 4, 2: 2, 3: 0, 4: 1, 6: 5, 7: 6 }[rec.m ? rec.m.type : -1];
     $("logBody").hidden = true; $("logView").hidden = false;
     $("logView").innerHTML = `<div class="actions"><button class="btn ghost" id="vBack" type="button">Back</button><button class="btn ghost" id="vCsv" type="button">Save as spreadsheet</button></div>
       <h3 class="vT">${esc(rec.m ? title(rec.m) : "Full log")}</h3><p>${line([when(rec.at || rec.t0, "Time not known"), rec.m && worst(rec.m), rec.m && lasted(rec.m), L.sim && "simulator, not real data"])}</p>
       <div id="vRead"></div><canvas id="vCv" aria-label="Graph of the log"></canvas>
       <div class="vbar"><button class="btn" id="vPlay" type="button">Play</button><button class="btn ghost" id="vOut" type="button" aria-label="Zoom out">-</button><button class="btn ghost" id="vIn" type="button" aria-label="Zoom in">+</button><button class="btn ghost" id="vLanes" type="button">Overlap</button><span id="vTime"></span></div>
       <p>Drag to move the line, pinch to zoom. Red marks are warnings.</p>
-      <details class="sec"><summary><span>Lines to show</span><span class="pm" aria-hidden="true"></span></summary><div class="secbody">${L.ids.map(id => `<label class="ck2 big"><input type="checkbox" data-ln="${id}" ${picked.includes(id) ? "checked" : ""}> <span style="color:${CH[id].c}">${CH[id].n}</span></label>`).join("")}</div></details>
-      <select id="vPage" aria-label="Gauge page">${pages.map(p => `<option value="${p}">${PAGES[p]}</option>`).join("")}</select><canvas class="face" id="vFace" width="480" height="480" aria-label="The gauge at this moment in the log"></canvas>`;
-    if (pages.includes(like)) $("vPage").value = like;
-    $("vPage").onchange = draw;
+      <details class="sec"><summary><span>Lines to show</span><span class="pm" aria-hidden="true"></span></summary><div class="secbody">${L.ids.map(id => `<label class="ck2 big"><input type="checkbox" data-ln="${id}" ${picked.includes(id) ? "checked" : ""}> <span style="color:${CH[id].c}">${CH[id].n}</span></label>`).join("")}</div></details>`;
     $("vBack").onclick = close; $("vCsv").onclick = () => csv(L);
     $("vPlay").onclick = () => play(!playing);
     $("vLanes").onclick = () => { lanes = !lanes; $("vLanes").textContent = lanes ? "Overlap" : "Separate"; draw(); };
     $("vLanes").textContent = lanes ? "Overlap" : "Separate";
     $("logView").querySelectorAll("[data-ln]").forEach(c => c.onchange = () => { const id = +c.dataset.ln; picked = c.checked ? [...picked, id] : picked.filter(x => x !== id); draw(); });
-    touch(); face.sig = ""; window.scrollTo(0, 0); draw();
+    touch(); window.scrollTo(0, 0); draw();
   }
   function close() { play(false); view = null; if ($("logView")) { $("logView").hidden = true; $("logView").innerHTML = ""; $("logBody").hidden = false; } render(); }
 
@@ -312,8 +321,6 @@ const Logs = (() => {
     const i = at(cur);
     $("vTime").textContent = clock(cur);
     $("vRead").innerHTML = picked.map(id => { const [v, u] = show(id, L.data[id][i]); return `<div style="color:${CH[id].c}">${CH[id].n}<b>${v} ${u}</b></div>`; }).join("");
-    feed(i);
-    GaugeView.render(+$("vPage").value, $("vFace").getContext("2d"), face, { ...faceOpts($("vFace").clientWidth), src });
   }
   function play(go) {
     playing = go && !!view;
@@ -343,23 +350,6 @@ const Logs = (() => {
     c.onwheel = e => { e.preventDefault(); zoom(tAt(e.clientX), e.deltaY > 0 ? 1.25 : 0.8); };
     $("vIn").onclick = () => zoom(cur, 0.5); $("vOut").onclick = () => zoom(cur, 2);
   }
-  // Turn one row back into the messages the gauge faces read
-  function feed(i) {
-    const L = view, g = id => L.data[id] ? L.data[id][i] : NaN, ok = v => !isNaN(v), be = (d, o, v) => { v = Math.round(v) & 0xFFFF; d[o] = v >> 8; d[o + 1] = v & 255; };
-    for (const k in src.frames) delete src.frames[k];
-    // each: message, then [byte, channel, value to raw]. A message with nothing in it is left out.
-    [[0x360, [[0, 0, v => v], [2, 1, v => (v + 101.3) * 10], [4, 14, v => v * 10], [6, 9, v => (v + 101.3) * 10]]], [0x361, [[0, 10, v => (v + 101.3) * 10], [2, 6, v => (v + 101.3) * 10]]], [0x362, [[0, 11, v => v * 10], [4, 17, v => v * 10]]],
-      [0x368, [[0, 3, v => v * 1000]]], [0x372, [[0, 13, v => v * 10], [4, 2, v => v * 10]]], [0x3E0, [[0, 8, v => (v + 273.15) * 10], [2, 12, v => (v + 273.15) * 10], [6, 7, v => (v + 273.15) * 10]]],
-      [0x3E1, [[4, 5, v => v * 10]]], [0x3E9, [[4, 4, v => v * 1000]]]].forEach(([id, parts]) => {
-      const d = new Uint8Array(8); let any = false, miss = [];
-      parts.forEach(([o, c, f]) => { if (ok(g(c))) { be(d, o, f(g(c))); any = true; } else miss.push(c); });
-      if (id === 0x372) be(d, 6, 1013);
-      if (any) src.frames[id] = { data: d, t: 0 }, src.frames[id].miss = miss;
-    });
-    src.has = c => ok(g(c));
-    Object.assign(src.status, { kmh: ok(g(15)) ? g(15) : null, gear: ok(g(16)) ? g(16) : null, warn: L.w[i], t: 1 });
-    src.mem.boostPk = L.pkB && ok(L.pkB[i]) ? L.pkB[i] : null; src.mem.iatPk = L.pkI && ok(L.pkI[i]) ? L.pkI[i] : null;
-  }
   function csv(L) {
     const q = v => isNaN(v) ? "" : v, rows = [["Time (s)", ...L.ids.map(id => { const u = show(id, 1)[1]; return CH[id].n + (u ? ` (${u})` : ""); }), "Warnings"].join(",")];
     for (let r = 0; r < L.rows; r++) rows.push([L.t[r].toFixed(2), ...L.ids.map(id => q(L.data[id][r]) === "" ? "" : show(id, L.data[id][r])[0]), WARNS.filter((_, b) => L.w[r] & (1 << b)).map(w => w[0]).join(" + ")].join(","));
@@ -376,7 +366,7 @@ const Logs = (() => {
     if (!status) return `<p>The logging settings did not load. Reconnect to try again.</p>`;
     const c = status.cfg;
     return `<p>Records to the gauge's SD card. Turning it on also adds the Logs tab.</p>${status.st.sd ? "" : `<p>There is no SD card in the gauge.</p>`}${box("lgOn", "Record logs", c.mode !== OFF)}` + (c.mode === OFF ? "" :
-      `<div class="grid">${sel_("lgStart", "Recording starts", [[2, "With the engine"], [0, "When I tap Start"]], c.mode === 0 ? 0 : 2)}${sel_("lgRate", "Readings a second", [[10, "10"], [20, "20"], [50, "50"]], c.rate)}</div>
+      `<div class="grid">${sel_("lgStart", "Recording starts", [[0, "When I tap Start"], [2, "With the engine"]], c.mode === 0 ? 0 : 2)}${sel_("lgRate", "Readings a second", [[10, "10"], [20, "20"], [50, "50"]], c.rate)}</div>
       <p>An hour takes about ${size(rowSize(c.ch) * c.rate * 3600)}.</p>
       <details class="sub" data-sec="logch" ${openSecs.has("logch") ? "open" : ""}><summary>What to record</summary>${CH.map((x, i) => box("lgC" + i, x.n, c.ch & (1 << i))).join("")}</details>`);
   }
@@ -384,15 +374,15 @@ const Logs = (() => {
   function wireSettings() {
     if (!$("lgOn")) return;
     const send = async f => { note("Saving…"); try { await apply(f); note("Saved to the gauge."); } catch (e) { note("Not saved: " + e.message + "."); } renderSettings(); showLink(); };
-    $("lgOn").onchange = e => send(e.target.checked ? { ...AUTO, ch: (status.cfg.ch & ALL) || ALL } : { mode: OFF });
+    $("lgOn").onchange = e => send(e.target.checked ? { ...HAND, ch: (status.cfg.ch & ALL) || ALL } : { mode: OFF });
     if (!$("lgStart")) return;
-    $("lgStart").onchange = e => send(+e.target.value ? AUTO : { mode: 0 });
+    $("lgStart").onchange = e => send(+e.target.value ? AUTO : HAND);
     $("lgRate").onchange = e => send({ rate: +e.target.value });
     CH.forEach((_, i) => $("lgC" + i).onchange = () => { const ch = bits(CH.map((_, k) => k).filter(k => $("lgC" + k).checked)); if (!ch) { $("lgC" + i).checked = true; note("Pick at least one thing to record."); return; } send({ ch }); });
   }
   // The wizard's Logs step. w = what has been picked so far.
   const wizStart = fresh => { const c = status.cfg; return { on: fresh ? !!status.st.sd : c.mode !== OFF, g: GROUPS.map(([, l]) => fresh || !!(c.ch & bits(l))) }; };
-  const wizHtml = w => `<p>${status.st.sd ? "The gauge records to its SD card while the engine runs, so you can see what happened." : "There is no SD card in the gauge. It needs one to record."}</p>${box("wzL", "Record logs", w.on)}
+  const wizHtml = w => `<p>${status.st.sd ? "Tap Start in the Logs tab and the gauge records to its SD card, so you can see what happened." : "There is no SD card in the gauge. It needs one to record."}</p>${box("wzL", "Record logs", w.on)}
     <p style="margin-top:16px">What to record, as well as RPM:</p>${GROUPS.map(([n], i) => box("wzL" + i, n, w.g[i])).join("")}<p>You can pick single readings later in Settings.</p>`;
   const wizRead = (b, w) => { w.on = b.querySelector("#wzL").checked; w.g = GROUPS.map((_, i) => b.querySelector("#wzL" + i).checked); };
   async function wizSave(w, fresh) {
@@ -401,7 +391,7 @@ const Logs = (() => {
     GROUPS.forEach(([, l], i) => { if (fresh || w.g[i] !== was.g[i]) ch = w.g[i] ? ch | bits(l) : ch & ~bits(l); });
     ch |= 1;
     if (!w.on) { if (status.cfg.mode !== OFF) await apply({ mode: OFF }); return; }
-    if (!was.on || fresh) await apply({ ...AUTO, ch }); else if (ch !== (status.cfg.ch & ALL | 1)) await apply({ ch });
+    if (!was.on || fresh) await apply({ ...HAND, ch }); else if (ch !== (status.cfg.ch & ALL | 1)) await apply({ ch });
   }
 
   return { supported, on, load, refresh, close, mark, onChunk, tickState, settingsHtml, wireSettings, wizStart, wizHtml, wizRead, wizSave, loadSaved,
